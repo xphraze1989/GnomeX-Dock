@@ -13,6 +13,20 @@
   <img src="docs/media/banner.jpg" alt="GnomeX Dock on the desktop, with magnification and a calculator window preview">
 </p>
 
+## See it in action
+
+Click the preview to watch the demo on YouTube.
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=vVIgsPFyuyQ">
+    <img src="docs/media/demo.jpg" alt="Watch GnomeX Dock in operation on YouTube">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=vVIgsPFyuyQ">GnomeX Dock Update</a> — 2:19 demo of the dock running on the desktop.
+</p>
+
 ## Features
 
 - **Pointer-tracked magnification** — raised-cosine (Hann) curve that follows the cursor, with eased enter and leave
