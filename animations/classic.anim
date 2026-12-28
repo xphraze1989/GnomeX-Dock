@@ -1,0 +1,17 @@
+# Classic lamp. One formula for the CPU mesh and the GPU vertex shader.
+name: Classic lamp
+role: minimize unminimize
+
+px = tx * width
+py = ty * height
+rowTy = py / height
+wrow = smoothstep(0, 1, (progress - (1 - rowTy) * 0.45) / 0.55)
+mapSx = slotWidth / (frameW * width)
+mapSy = slotHeight / (frameH * height)
+mapTx = slotX - frameX * width * mapSx
+mapTy = slotY - frameY * height * mapSy
+qx = mapTx + px * mapSx
+qy = mapTy + py * mapSy
+factor = wrow + sin(wrow * pi) * 0.12 * sin(rowTy * pi)
+position.x = px + (qx - px) * factor
+position.y = py + (qy - py) * wrow

@@ -1,0 +1,8 @@
+schemas/gschemas.compiled
+*.pyc
+__pycache__/
+.DS_Store
+reference/
+*.zip
+dist/
+src backup/

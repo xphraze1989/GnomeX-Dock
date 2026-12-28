@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "note": "Baseline of visual writes that are not on the engine yet. A new call site fails the check until the migration moves it into engine/adapters and the count drops.",
+  "exceptions": [
+    {
+      "file": "engine/geometry.js",
+      "rule": "product_vocabulary",
+      "count": 1,
+      "reason": "ENGINE SPLIT step 8. slotAtPoint is generic hit-testing with a dock-era name. Rename drops this to zero."
+    },
+    {
+      "file": "engine/adapters/actorBox.js",
+      "rule": "product_vocabulary",
+      "count": 1,
+      "reason": "ENGINE SPLIT step 8. applySizedIcon names an icon. It writes a size to whatever actor it is given."
+    },
+    {
+      "file": "engine/adapters/slotActor.js",
+      "rule": "product_vocabulary",
+      "count": 1,
+      "reason": "ENGINE SPLIT step 8. restoreIcon names an icon. It resets scale, pivot and position on the actor it is given."
+    },
+    {
+      "file": "engine/anim/compile.js",
+      "rule": "product_vocabulary",
+      "count": 26,
+      "reason": "ENGINE SPLIT step 8. The emitted shader uniforms are named genie_*. That prefix is the wire format shared with src/dock/windows/windowProxy.js. Renaming it is its own pass."
+    },
+    {
+      "file": "src/dock/input/appActions.js",
+      "rule": "timeout",
+      "count": 1,
+      "reason": "Scroll-cycle dead time. It does not animate actors."
+    },
+    {
+      "file": "src/shell/appSpread.js",
+      "rule": "opacity_assign",
+      "count": 2,
+      "reason": "Overview search-entry visibility while an app spread is open."
+    },
+    {
+      "file": "src/dock/input/dockInput.js",
+      "rule": "timeout",
+      "count": 3,
+      "reason": "Scroll dead time, menu hover release, and tooltip delay. None of them animates an actor."
+    },
+    {
+      "file": "src/dock/input/launchFeedback.js",
+      "rule": "timeout",
+      "count": 1,
+      "reason": "8 second cap on a launch bounce when no window appears. The bounce itself is an engine slot motion."
+    },
+    {
+      "file": "src/dock/dockItem.js",
+      "rule": "set_size",
+      "count": 4,
+      "reason": "Rest size of the icon widget for the box layout. Magnified size is applied by the slot adapter."
+    },
+    {
+      "file": "src/dock/dockItem.js",
+      "rule": "opacity_assign",
+      "count": 2,
+      "reason": "Running-dot and updating-icon opacity."
+    },
+    {
+      "file": "src/dockManager.js",
+      "rule": "timeout",
+      "count": 1,
+      "reason": "Hotkey-overlay hide delay."
+    },
+    {
+      "file": "src/dock/input/itemMenu.js",
+      "rule": "set_position",
+      "count": 2,
+      "reason": "Menu and tooltip placement."
+    },
+    {
+      "file": "src/services/locations.js",
+      "rule": "timeout",
+      "count": 1,
+      "reason": "Trash-count debounce."
+    },
+    {
+      "file": "src/dock/input/stack.js",
+      "rule": "ease",
+      "count": 2,
+      "reason": "Stack fan open and close still use actor.ease."
+    },
+    {
+      "file": "src/dock/input/stack.js",
+      "rule": "set_position",
+      "count": 1,
+      "reason": "Stack fan buttons are placed before the ease."
+    },
+    {
+      "file": "src/dock/input/stack.js",
+      "rule": "set_scale",
+      "count": 1,
+      "reason": "Stack fan buttons start scaled down before the ease."
+    },
+    {
+      "file": "src/dock/input/stack.js",
+      "rule": "opacity_assign",
+      "count": 1,
+      "reason": "Stack fan buttons start transparent before the ease."
+    },
+    {
+      "file": "src/dock/visibility/visibility.js",
+      "rule": "timeout",
+      "count": 1,
+      "reason": "Show-request expiry. The slide itself is an engine ease."
+    },
+    {
+      "file": "src/dock/visibility/intellihide.js",
+      "rule": "timeout",
+      "count": 1,
+      "reason": "Overlap-check debounce."
+    },
+    {
+      "file": "src/dock/visibility/edgeReveal.js",
+      "rule": "timeout",
+      "count": 3,
+      "reason": "Pressure-barrier removal delay, dwell-to-show delay, and a pointer poll on shells without CursorTracker.get_pointer(). None of them animates an actor."
+    },
+    {
+      "file": "src/dock/input/windowPreviews.js",
+      "rule": "set_size",
+      "count": 1,
+      "reason": "Preview thumbnail bin size."
+    },
+    {
+      "file": "src/dock/input/windowPreviews.js",
+      "rule": "opacity_assign",
+      "count": 2,
+      "reason": "Preview close-button visibility."
+    }
+  ]
+}

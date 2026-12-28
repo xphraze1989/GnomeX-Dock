@@ -1,0 +1,43 @@
+# Bézier warp. Horizontal travel first, then a vertical arrival.
+# The lab preview offset of (48, 42) is not part of the formula.
+name: Bezier warp
+role: minimize unminimize
+
+px = tx * width
+py = ty * height
+boxX = frameX * width
+boxY = frameY * height
+boxW = frameW * width
+boxH = frameH * height
+rowTy = clamp((py - boxY) / boxH, 0, 1)
+staggerBase = 1 - rowTy
+rowStart = pow(staggerBase, 1) * 0.45
+weight = smootherstep((progress - rowStart) / 0.55)
+scale = min(slotWidth / boxW, slotHeight / boxH)
+thumbX = slotX + (slotWidth - boxW * scale) / 2
+thumbY = slotY + (slotHeight - boxH * scale) / 2
+startBottomX = boxX + boxW / 2
+startBottomY = boxY + boxH
+endBottomX = thumbX + boxW * scale / 2
+endBottomY = thumbY + boxH * scale
+p0x = startBottomX
+p0y = startBottomY
+p1x = p0x + (endBottomX - p0x) * 0.85
+p1y = p0y + 0.06 * boxH
+p3x = endBottomX
+p3y = endBottomY
+p2x = p3x
+p2y = p3y - abs(endBottomY - startBottomY) * 0.35
+q = pow(weight, 1)
+iq = 1 - q
+shrinkPhase = weight * weight * (3 - 2 * weight)
+shrink = pow(shrinkPhase, 1)
+c0 = iq * iq * iq
+c1 = 3 * iq * iq * q
+c2 = 3 * iq * q * q
+c3 = q * q * q
+centerX = c0 * p0x + c1 * p1x + c2 * p2x + c3 * p3x
+centerY = c0 * p0y + c1 * p1y + c2 * p2y + c3 * p3y
+liveScale = 1 + (scale - 1) * shrink
+position.x = centerX + (px - startBottomX) * liveScale
+position.y = centerY + (py - startBottomY) * liveScale

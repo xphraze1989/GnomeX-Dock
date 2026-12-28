@@ -1,0 +1,437 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist gettext-domain="gnomex-dock">
+  <enum id="org.gnome.shell.extensions.gnomex-dock.Theme">
+    <value nick="dark-glass" value="0"/>
+    <value nick="light-glass" value="1"/>
+    <value nick="solid" value="2"/>
+    <value nick="gnome" value="3"/>
+    <value nick="mavericks-light" value="4"/>
+    <value nick="mavericks-dark" value="5"/>
+  </enum>
+  <enum id="org.gnome.shell.extensions.gnomex-dock.clickAction">
+    <value value="0" nick="skip"/>
+    <value value="1" nick="minimize"/>
+    <value value="2" nick="launch"/>
+    <value value="3" nick="cycle-windows"/>
+    <value value="4" nick="minimize-or-overview"/>
+    <value value="5" nick="previews"/>
+    <value value="6" nick="minimize-or-previews"/>
+    <value value="7" nick="focus-or-previews"/>
+    <value value="8" nick="focus-or-appspread"/>
+    <value value="9" nick="focus-minimize-or-previews"/>
+    <value value="10" nick="focus-minimize-or-appspread"/>
+    <value value="11" nick="quit"/>
+  </enum>
+  <enum id="org.gnome.shell.extensions.gnomex-dock.scrollAction">
+    <value value="0" nick="do-nothing"/>
+    <value value="1" nick="cycle-windows"/>
+    <value value="2" nick="switch-workspace"/>
+  </enum>
+  <enum id="org.gnome.shell.extensions.gnomex-dock.intellihide-mode">
+    <value value="0" nick="ALL_WINDOWS"/>
+    <value value="1" nick="FOCUS_APPLICATION_WINDOWS"/>
+    <value value="2" nick="MAXIMIZED_WINDOWS"/>
+    <value value="3" nick="ALWAYS_ON_TOP"/>
+  </enum>
+
+  <schema id="org.gnome.shell.extensions.gnomex-dock"
+          path="/org/gnome/shell/extensions/gnomex-dock/">
+
+    <!-- Appearance (GnomeX look — kept) -->
+    <key name="icon-size" type="i">
+      <default>48</default>
+      <range min="24" max="96"/>
+      <summary>Base icon size</summary>
+    </key>
+    <key name="max-zoom" type="d">
+      <default>1.8</default>
+      <range min="1.0" max="3.0"/>
+      <summary>Maximum magnification</summary>
+    </key>
+    <key name="effect-width" type="i">
+      <default>280</default>
+      <range min="80" max="560"/>
+      <summary>Magnification effect width</summary>
+    </key>
+    <key name="envelope-omega" type="d">
+      <default>18.0</default>
+      <range min="4.0" max="40.0"/>
+      <summary>Envelope spring speed</summary>
+    </key>
+    <key name="folder-preview" type="s">
+      <choices>
+        <choice value="native"/>
+        <choice value="stacked"/>
+      </choices>
+      <default>'native'</default>
+      <summary>Preview for pinned app folders</summary>
+    </key>
+    <key name="folder-open-style" type="s">
+      <choices>
+        <choice value="native"/>
+        <choice value="straight"/>
+        <choice value="curved"/>
+        <choice value="cloud"/>
+      </choices>
+      <default>'native'</default>
+      <summary>How pinned app folders open</summary>
+    </key>
+    <key name="folder-stack-duration" type="i">
+      <default>320</default>
+      <range min="100" max="1000"/>
+      <summary>Time to open or close an app stack in milliseconds</summary>
+    </key>
+    <key name="folder-cloud-layouts" type="s">
+      <default>'{}'</default>
+      <summary>Freeform icon offsets for cloud folders</summary>
+      <description>JSON map of folder id to app id to {x,y} offsets from the cloud center, in logical pixels.</description>
+    </key>
+    <key name="folder-open-magnify" type="s">
+      <choices>
+        <choice value="collapse"/>
+        <choice value="hold"/>
+      </choices>
+      <default>'collapse'</default>
+      <summary>Hover zoom while a folder or stack is open</summary>
+      <description>collapse matches macOS: magnification drops when the pointer leaves the dock into the open stack. hold freezes the magnified pose until the folder closes.</description>
+    </key>
+    <key name="genie-duration" type="i">
+      <default>450</default>
+      <range min="150" max="1200"/>
+      <summary>Genie animation duration</summary>
+    </key>
+    <key name="genie-tiles-x" type="i">
+      <default>1</default>
+      <range min="1" max="40"/>
+      <summary>CPU mesh tiles across</summary>
+      <description>Horizontal samples of the bend. Each row of these formulas is a straight line, so 1 is enough. The CPU mesh and the GPU shader both use this grid.</description>
+    </key>
+    <key name="genie-tiles-y" type="i">
+      <default>8</default>
+      <range min="1" max="40"/>
+      <summary>CPU mesh tiles down</summary>
+      <description>Vertical samples of the bend. This is the curve. The CPU mesh and the GPU shader both use this grid.</description>
+    </key>
+    <key name="genie-minimize" type="s">
+      <default>'classic'</default>
+      <summary>Minimize animation</summary>
+      <description>File in animations/ used while a window minimizes. Applies to the next minimize.</description>
+    </key>
+    <key name="genie-unminimize" type="s">
+      <default>'classic'</default>
+      <summary>Unminimize animation</summary>
+      <description>File in animations/ used while a window restores. Applies to the next restore.</description>
+    </key>
+    <key name="genie-renderer" type="s">
+      <default>'auto'</default>
+      <summary>Hardware</summary>
+      <description>auto uses the GPU shader. cpu and gpu force that path. Applies to the next minimize. Requires GNOME Shell 51.</description>
+    </key>
+    <key name="genie-freeze-frame" type="b">
+      <default>true</default>
+      <summary>Reuse the first picture in power saver</summary>
+      <description>When the machine is in power saver, the GPU bend copies the window once at the start instead of every frame.</description>
+    </key>
+    <key name="genie-hardware-status" type="s">
+      <default>''</default>
+      <summary>Last hardware result</summary>
+      <description>Written by the dock after a minimize or restore. Empty until then.</description>
+    </key>
+    <key name="debug-mode" type="b">
+      <default>false</default>
+      <summary>Debug mode</summary>
+      <description>Master switch. The debug tools stay off while this is off.</description>
+    </key>
+    <key name="debug-spline" type="b">
+      <default>false</default>
+      <summary>Show minimize spline</summary>
+      <description>Draw the path of the window bottom edge while it minimizes. Requires debug mode.</description>
+    </key>
+    <key name="debug-slowmo" type="b">
+      <default>false</default>
+      <summary>Ultra slow motion</summary>
+      <description>Minimize and restore take 6000 ms. Requires debug mode.</description>
+    </key>
+    <key name="debug-fps" type="b">
+      <default>false</default>
+      <summary>FPS</summary>
+      <description>Show frames per second and 1% low while the dock is drawing, and say when drawing is not needed. Requires debug mode.</description>
+    </key>
+    <key name="theme" enum="org.gnome.shell.extensions.gnomex-dock.Theme">
+      <default>'dark-glass'</default>
+      <summary>Dock theme</summary>
+      <description>dark-glass, light-glass and solid are drawn by the extension. mavericks-light and mavericks-dark are a glass shelf with icon reflections and own refraction (not Blur my Shell). gnome uses the shell theme's dash background.</description>
+    </key>
+    <key name="opacity" type="d">
+      <default>0.72</default>
+      <range min="0.2" max="1.0"/>
+      <summary>Background opacity</summary>
+    </key>
+    <key name="corner-radius" type="i">
+      <default>18</default>
+      <range min="0" max="40"/>
+      <summary>Background corner radius</summary>
+    </key>
+    <key name="live-docked-windows" type="b">
+      <default>false</default>
+      <summary>Keep docked windows live (experimental)</summary>
+    </key>
+    <key name="pinned-items" type="as">
+      <default>[]</default>
+      <summary>Pinned dock items</summary>
+    </key>
+    <key name="icon-spacing" type="i">
+      <default>8</default>
+      <range min="0" max="32"/>
+      <summary>Spacing between icons</summary>
+    </key>
+
+    <!-- Visibility -->
+    <key name="dock-fixed" type="b">
+      <default>true</default>
+      <summary>Dock always visible</summary>
+    </key>
+    <key name="manualhide" type="b">
+      <default>false</default>
+      <summary>Force dock hidden</summary>
+    </key>
+    <key name="intellihide" type="b">
+      <default>true</default>
+      <summary>Dock dodges windows</summary>
+    </key>
+    <key name="intellihide-mode" enum="org.gnome.shell.extensions.gnomex-dock.intellihide-mode">
+      <default>'FOCUS_APPLICATION_WINDOWS'</default>
+      <summary>Which windows count for intellihide</summary>
+    </key>
+    <key name="autohide" type="b">
+      <default>true</default>
+      <summary>Show dock on mouse over</summary>
+    </key>
+    <key name="require-pressure-to-show" type="b">
+      <default>true</default>
+      <summary>Require pressure to show dock</summary>
+    </key>
+    <key name="pressure-threshold" type="d">
+      <default>100</default>
+      <summary>Pressure threshold</summary>
+    </key>
+    <key name="autohide-in-fullscreen" type="b">
+      <default>false</default>
+      <summary>Autohide in fullscreen</summary>
+    </key>
+    <key name="show-dock-urgent-notify" type="b">
+      <default>true</default>
+      <summary>Show dock for urgent notifications</summary>
+    </key>
+    <key name="animation-time" type="d">
+      <default>0.2</default>
+      <summary>Autohide animation time</summary>
+    </key>
+    <key name="show-delay" type="d">
+      <default>0.25</default>
+      <summary>Show delay</summary>
+    </key>
+    <key name="hide-delay" type="d">
+      <default>0.20</default>
+      <summary>Hide delay</summary>
+    </key>
+
+    <!-- Monitors -->
+    <key name="preferred-monitor" type="i">
+      <default>-2</default>
+      <summary>Preferred monitor index (-2 = use connector)</summary>
+    </key>
+    <key name="preferred-monitor-by-connector" type="s">
+      <default>"primary"</default>
+      <summary>Preferred monitor connector</summary>
+    </key>
+    <key name="multi-monitor" type="b">
+      <default>false</default>
+      <summary>Show a dock on every monitor</summary>
+    </key>
+
+    <!-- Launchers -->
+    <key name="show-running" type="b">
+      <default>true</default>
+      <summary>Show running apps</summary>
+    </key>
+    <key name="running-indicator" type="s">
+      <default>"dot"</default>
+      <summary>How a running app is marked</summary>
+      <description>dot, dots (one per window), line, or none.</description>
+    </key>
+    <key name="running-apps-exclusions" type="as">
+      <default>[]</default>
+      <summary>Apps that never appear just because they are running</summary>
+    </key>
+    <key name="show-favorites" type="b">
+      <default>true</default>
+      <summary>Show favorite apps</summary>
+    </key>
+    <key name="show-trash" type="b">
+      <default>true</default>
+      <summary>Show trash can</summary>
+    </key>
+    <key name="show-mounts" type="b">
+      <default>false</default>
+      <summary>Show mounted volumes</summary>
+    </key>
+    <key name="show-mounts-only-mounted" type="b">
+      <default>true</default>
+      <summary>Only show mounted volumes</summary>
+    </key>
+    <key name="show-mounts-network" type="b">
+      <default>false</default>
+      <summary>Show network volumes</summary>
+    </key>
+    <key name="isolate-locations" type="b">
+      <default>true</default>
+      <summary>Isolate trash/mount windows from file manager</summary>
+    </key>
+    <key name="show-show-apps-button" type="b">
+      <default>true</default>
+      <summary>Show applications button</summary>
+    </key>
+    <key name="show-apps-at-top" type="b">
+      <default>false</default>
+      <summary>Show applications button at the start</summary>
+    </key>
+    <key name="disable-overview-on-startup" type="b">
+      <default>false</default>
+      <summary>Do not show overview on startup</summary>
+    </key>
+    <key name="hide-tooltip" type="b">
+      <default>false</default>
+      <summary>Hide icon tooltips</summary>
+    </key>
+    <key name="dance-urgent-applications" type="b">
+      <default>true</default>
+      <summary>Wiggle urgent applications</summary>
+    </key>
+    <key name="scroll-to-focused-application" type="b">
+      <default>true</default>
+      <summary>Scroll to focused application</summary>
+    </key>
+
+    <!-- Isolation -->
+    <key name="isolate-workspaces" type="b">
+      <default>false</default>
+      <summary>Show only windows from the current workspace</summary>
+    </key>
+    <key name="workspace-agnostic-urgent-windows" type="b">
+      <default>true</default>
+      <summary>Show urgent windows on each workspace</summary>
+    </key>
+    <key name="isolate-monitors" type="b">
+      <default>false</default>
+      <summary>Show only windows from this monitor</summary>
+    </key>
+
+    <!-- Click / scroll -->
+    <key name="click-action" enum="org.gnome.shell.extensions.gnomex-dock.clickAction">
+      <default>'focus-minimize-or-previews'</default>
+      <summary>Primary click action</summary>
+    </key>
+    <key name="scroll-action" enum="org.gnome.shell.extensions.gnomex-dock.scrollAction">
+      <default>'do-nothing'</default>
+      <summary>Scroll action on icon</summary>
+    </key>
+    <key name="shift-click-action" enum="org.gnome.shell.extensions.gnomex-dock.clickAction">
+      <default>'minimize'</default>
+      <summary>Shift+click action</summary>
+    </key>
+    <key name="middle-click-action" enum="org.gnome.shell.extensions.gnomex-dock.clickAction">
+      <default>'launch'</default>
+      <summary>Middle-click action</summary>
+    </key>
+    <key name="shift-middle-click-action" enum="org.gnome.shell.extensions.gnomex-dock.clickAction">
+      <default>'launch'</default>
+      <summary>Shift+middle-click action</summary>
+    </key>
+    <key name="show-windows-preview" type="b">
+      <default>true</default>
+      <summary>Show window previews</summary>
+    </key>
+    <key name="default-windows-preview-to-open" type="b">
+      <default>false</default>
+      <summary>Open window previews by default in menu</summary>
+    </key>
+    <key name="preview-size-scale" type="d">
+      <default>0</default>
+      <range min="0" max="1"/>
+      <summary>Preview size scale (0 = auto)</summary>
+    </key>
+
+    <!-- Badges -->
+    <key name="show-icons-emblems" type="b">
+      <default>true</default>
+      <summary>Show Unity emblems</summary>
+    </key>
+    <key name="show-icons-notifications-counter" type="b">
+      <default>true</default>
+      <summary>Show notification counters</summary>
+    </key>
+    <key name="application-counter-overrides-notifications" type="b">
+      <default>true</default>
+      <summary>App counter overrides notification count</summary>
+    </key>
+
+    <!-- Hotkeys -->
+    <key name="hot-keys" type="b">
+      <default>true</default>
+      <summary>Super hotkeys</summary>
+    </key>
+    <key name="hotkeys-show-dock" type="b">
+      <default>true</default>
+      <summary>Show dock when using hotkeys</summary>
+    </key>
+    <key name="hotkeys-overlay" type="b">
+      <default>true</default>
+      <summary>Show number overlay for hotkeys</summary>
+    </key>
+    <key name="shortcut-text" type="s">
+      <default>"&lt;Super&gt;q"</default>
+      <summary>Shortcut text</summary>
+    </key>
+    <key name="shortcut" type="as">
+      <default><![CDATA[['<Super>q']]]></default>
+      <summary>Shortcut to show overlay</summary>
+    </key>
+    <key name="shortcut-timeout" type="d">
+      <default>2</default>
+      <summary>Overlay hide timeout</summary>
+    </key>
+    <key name="app-hotkey-1" type="as"><default><![CDATA[['<Super>1']]]></default></key>
+    <key name="app-hotkey-2" type="as"><default><![CDATA[['<Super>2']]]></default></key>
+    <key name="app-hotkey-3" type="as"><default><![CDATA[['<Super>3']]]></default></key>
+    <key name="app-hotkey-4" type="as"><default><![CDATA[['<Super>4']]]></default></key>
+    <key name="app-hotkey-5" type="as"><default><![CDATA[['<Super>5']]]></default></key>
+    <key name="app-hotkey-6" type="as"><default><![CDATA[['<Super>6']]]></default></key>
+    <key name="app-hotkey-7" type="as"><default><![CDATA[['<Super>7']]]></default></key>
+    <key name="app-hotkey-8" type="as"><default><![CDATA[['<Super>8']]]></default></key>
+    <key name="app-hotkey-9" type="as"><default><![CDATA[['<Super>9']]]></default></key>
+    <key name="app-hotkey-10" type="as"><default><![CDATA[['<Super>0']]]></default></key>
+    <key name="app-shift-hotkey-1" type="as"><default><![CDATA[['<Shift><Super>1']]]></default></key>
+    <key name="app-shift-hotkey-2" type="as"><default><![CDATA[['<Shift><Super>2']]]></default></key>
+    <key name="app-shift-hotkey-3" type="as"><default><![CDATA[['<Shift><Super>3']]]></default></key>
+    <key name="app-shift-hotkey-4" type="as"><default><![CDATA[['<Shift><Super>4']]]></default></key>
+    <key name="app-shift-hotkey-5" type="as"><default><![CDATA[['<Shift><Super>5']]]></default></key>
+    <key name="app-shift-hotkey-6" type="as"><default><![CDATA[['<Shift><Super>6']]]></default></key>
+    <key name="app-shift-hotkey-7" type="as"><default><![CDATA[['<Shift><Super>7']]]></default></key>
+    <key name="app-shift-hotkey-8" type="as"><default><![CDATA[['<Shift><Super>8']]]></default></key>
+    <key name="app-shift-hotkey-9" type="as"><default><![CDATA[['<Shift><Super>9']]]></default></key>
+    <key name="app-shift-hotkey-10" type="as"><default><![CDATA[['<Shift><Super>0']]]></default></key>
+    <key name="app-ctrl-hotkey-1" type="as"><default><![CDATA[['<Ctrl><Super>1']]]></default></key>
+    <key name="app-ctrl-hotkey-2" type="as"><default><![CDATA[['<Ctrl><Super>2']]]></default></key>
+    <key name="app-ctrl-hotkey-3" type="as"><default><![CDATA[['<Ctrl><Super>3']]]></default></key>
+    <key name="app-ctrl-hotkey-4" type="as"><default><![CDATA[['<Ctrl><Super>4']]]></default></key>
+    <key name="app-ctrl-hotkey-5" type="as"><default><![CDATA[['<Ctrl><Super>5']]]></default></key>
+    <key name="app-ctrl-hotkey-6" type="as"><default><![CDATA[['<Ctrl><Super>6']]]></default></key>
+    <key name="app-ctrl-hotkey-7" type="as"><default><![CDATA[['<Ctrl><Super>7']]]></default></key>
+    <key name="app-ctrl-hotkey-8" type="as"><default><![CDATA[['<Ctrl><Super>8']]]></default></key>
+    <key name="app-ctrl-hotkey-9" type="as"><default><![CDATA[['<Ctrl><Super>9']]]></default></key>
+    <key name="app-ctrl-hotkey-10" type="as"><default><![CDATA[['<Ctrl><Super>0']]]></default></key>
+
+
+  </schema>
+</schemalist>

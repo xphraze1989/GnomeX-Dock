@@ -1,0 +1,221 @@
+/* GnomeX Dock */
+
+.gnomex-dock {
+    padding: 0;
+}
+
+.gnomex-dock-background {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+
+.gnomex-dock.theme-light-glass .gnomex-dock-background {
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+}
+
+.gnomex-dock.theme-solid .gnomex-dock-background {
+    border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* Mavericks shelf: fill and corners come from the glass shader. */
+.gnomex-dock.theme-mavericks-light .gnomex-dock-background,
+.gnomex-dock.theme-mavericks-dark .gnomex-dock-background {
+    border: none;
+    box-shadow: none;
+    background-color: transparent;
+}
+
+.gnomex-dock-icons {
+    spacing: 8px;
+}
+
+.gnomex-dock-item {
+    padding: 0;
+    border: none;
+    border-radius: 10px;
+    background-color: transparent;
+    box-shadow: none;
+    min-width: 24px;
+    min-height: 24px;
+}
+
+.gnomex-dock-item:hover,
+.gnomex-dock-item:focus {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+/* A docked window owns the slot: the window itself is the hover feedback. */
+.gnomex-dock-item.docked:hover,
+.gnomex-dock-item.docked:focus {
+    background-color: transparent;
+}
+
+.gnomex-dock-item.drop-target {
+    background-color: rgba(120, 180, 255, 0.25);
+}
+
+.gnomex-dock-item.drop-group {
+    background-color: rgba(120, 210, 150, 0.4);
+}
+
+.gnomex-icon {
+    icon-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+}
+
+/* Keep Shell's folder background; the slot supplies the outer spacing. */
+.gnomex-dock-item .gnomex-folder-tile {
+    padding: 0;
+    margin: 0;
+}
+
+.gnomex-dock-item .gnomex-folder-pile {
+    background-color: transparent;
+    box-shadow: none;
+}
+
+#gnomex-folder-stack,
+#gnomex-folder-stack StButton,
+.gnomex-folder-close {
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+.gnomex-folder-row {
+    padding: 0 12px;
+    color: white;
+    font-weight: 600;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+
+#gnomex-folder-stack .gnomex-folder-highlight {
+    icon-shadow: 0 1px 7px rgba(136, 202, 255, 0.95);
+}
+
+.gnomex-folder-row:hover,
+.gnomex-folder-row:focus,
+.gnomex-folder-row:active {
+    color: #cde6ff;
+}
+
+.gnomex-folder-close {
+    color: white;
+    icon-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+    icon-size: 20px;
+}
+
+/* Cartoon cloud: one glass surface (BMS), SDF-masked to the silhouette. */
+.gnomex-folder-cloud {
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+.gnomex-folder-cloud-glass {
+    background-color: rgba(255, 255, 255, 0.75);
+    border: none;
+    border-radius: 0;
+}
+
+.gnomex-folder-cloud-glass.bms-popup-blur-target {
+    /* BMS owns fill/pipeline; mask shader clips to the cloud. */
+    background-color: transparent;
+    border-radius: 0;
+}
+
+.gnomex-folder-cloud-lobe {
+    background-color: rgba(255, 255, 255, 0.75);
+    border-radius: 9999px;
+}
+
+.gnomex-folder-cloud-label {
+    padding: 0 4px;
+    font-size: 0.85em;
+    font-weight: 600;
+}
+
+.gnomex-running-indicator {
+    spacing: 3px;
+}
+
+.gnomex-running-mark.dot {
+    background-color: rgba(255, 255, 255, 0.92);
+    border-radius: 3px;
+}
+
+.gnomex-running-mark.line {
+    background-color: rgba(255, 255, 255, 0.92);
+    border-radius: 2px;
+}
+
+.gnomex-stack-icon {
+    /* slight badge feel — children peek via overlay later */
+}
+
+.gnomex-stack-popup {
+    padding: 0;
+}
+
+.gnomex-stack-item {
+    padding: 0;
+    border-radius: 12px;
+    background-color: rgba(40, 40, 42, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+.gnomex-stack-item:hover {
+    background-color: rgba(60, 60, 64, 0.95);
+}
+
+.gnomex-item-menu-btn {
+    padding: 8px 14px;
+    border-radius: 6px;
+    background: transparent;
+    color: #f2f2f2;
+    font-size: 12px;
+}
+
+.gnomex-item-menu-btn:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+.gnomex-badge {
+    background-color: #e74c3c;
+    color: white;
+    border-radius: 9px;
+    padding: 1px 5px;
+    font-size: 10px;
+    font-weight: bold;
+    min-width: 14px;
+    text-align: center;
+}
+
+.gnomex-progress {
+    background-color: #3498db;
+    border-radius: 1px;
+    margin-bottom: 2px;
+}
+
+.gnomex-hotkey-overlay {
+    background-color: rgba(0, 0, 0, 0.7);
+    color: white;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 14px;
+    font-weight: bold;
+}
+
+.gnomex-tooltip {
+    background-color: rgba(30, 30, 32, 0.95);
+    color: #f2f2f2;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.gnomex-dock-item.urgent .gnomex-icon {
+    /* urgent state — wiggle is applied in code */
+}

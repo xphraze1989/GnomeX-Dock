@@ -1,0 +1,61 @@
+# GenieLike. Lab v6 cubic Bézier: sideways first, then a vertical arrival.
+# Dip and approach are source pixels, not fractions of the window.
+# The lab preview offset is not part of the formula.
+name: GenieLike
+role: minimize unminimize
+
+staggerExponent = 1
+rowDelay = 0.21
+rowDuration = 0.79
+horizontalLead = 1
+initialDipPixels = -40
+approachHeightPixels = 220
+travelExponent = 1.5
+shrinkExponent = 1
+px = tx * width
+py = ty * height
+boxX = frameX * width
+boxY = frameY * height
+boxW = frameW * width
+boxH = frameH * height
+rowTy = clamp((py - boxY) / boxH, 0, 1)
+dip = initialDipPixels / boxH
+staggerBase = 1 - rowTy
+rowStart = pow(staggerBase, staggerExponent) * rowDelay
+u = clamp((progress - rowStart) / rowDuration, 0, 1)
+weight = u * u * u * (u * (u * 6 - 15) + 10)
+scaleX = slotWidth / boxW
+scaleY = slotHeight / boxH
+scale = min(scaleX, scaleY)
+finalScaleX = scale
+finalScaleY = scale
+thumbX = slotX + (slotWidth - boxW * finalScaleX) / 2
+thumbY = slotY + (slotHeight - boxH * finalScaleY) / 2
+startBottomX = boxX + boxW / 2
+startBottomY = boxY + boxH
+endBottomX = thumbX + boxW * finalScaleX / 2
+endBottomY = thumbY + boxH * finalScaleY
+p0x = startBottomX
+p0y = startBottomY
+p1x = p0x + (endBottomX - p0x) * horizontalLead
+initialDip = dip * boxH
+p1y = p0y + initialDip
+p3x = endBottomX
+p3y = endBottomY
+p2x = p3x
+approachHeight = approachHeightPixels
+p2y = p3y - approachHeight
+q = pow(weight, travelExponent)
+inverseQ = 1 - q
+shrinkPhase = weight * weight * (3 - 2 * weight)
+shrink = pow(shrinkPhase, shrinkExponent)
+c0 = inverseQ * inverseQ * inverseQ
+c1 = 3 * inverseQ * inverseQ * q
+c2 = 3 * inverseQ * q * q
+c3 = q * q * q
+centerX = c0 * p0x + c1 * p1x + c2 * p2x + c3 * p3x
+centerY = c0 * p0y + c1 * p1y + c2 * p2y + c3 * p3y
+liveScaleX = 1 + (finalScaleX - 1) * shrink
+liveScaleY = 1 + (finalScaleY - 1) * shrink
+position.x = centerX + (px - startBottomX) * liveScaleX
+position.y = centerY + (py - startBottomY) * liveScaleY

@@ -1,0 +1,9 @@
+{
+  "uuid": "gnomex-dock@gnomex",
+  "name": "GnomeX Dock",
+  "description": "A modern macOS-inspired dock for GNOME Shell with pointer-tracked magnification and a live magic-lamp minimize that keeps the window updating in its dock slot.",
+  "shell-version": ["51"],
+  "settings-schema": "org.gnome.shell.extensions.gnomex-dock",
+  "gettext-domain": "gnomex-dock",
+  "version-name": "1.0"
+}

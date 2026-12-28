@@ -1,0 +1,633 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the gnomex-dock package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: gnomex-dock\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-11-08 18:42+0100\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=CHARSET\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: prefs.js:24 prefs.js:27 prefs.js:74
+msgid "CPU mesh"
+msgstr ""
+
+#: prefs.js:26 prefs.js:73 prefs.js:167
+msgid "GPU shader"
+msgstr ""
+
+#: prefs.js:31
+msgid "Focus, minimize or previews"
+msgstr ""
+
+#: prefs.js:32
+msgid "Focus or previews"
+msgstr ""
+
+#: prefs.js:33
+msgid "Minimize or previews"
+msgstr ""
+
+#: prefs.js:34
+msgid "Previews"
+msgstr ""
+
+#: prefs.js:35 prefs.js:47
+msgid "Cycle windows"
+msgstr ""
+
+#: prefs.js:36 prefs.js:144 prefs.js:156
+msgid "Minimize"
+msgstr ""
+
+#: prefs.js:37
+msgid "Launch new window"
+msgstr ""
+
+#: prefs.js:38 src/dock/input/itemMenu.js:131
+msgid "Quit"
+msgstr ""
+
+#: prefs.js:39
+msgid "Minimize or overview"
+msgstr ""
+
+#: prefs.js:40
+msgid "Focus or app spread"
+msgstr ""
+
+#: prefs.js:41
+msgid "Focus, minimize or app spread"
+msgstr ""
+
+#: prefs.js:42
+msgid "Activate first window"
+msgstr ""
+
+#: prefs.js:46
+msgid "Do nothing"
+msgstr ""
+
+#: prefs.js:48
+msgid "Switch workspace"
+msgstr ""
+
+#: prefs.js:52
+msgid "All windows"
+msgstr ""
+
+#: prefs.js:53
+msgid "Focused application"
+msgstr ""
+
+#: prefs.js:54
+msgid "Maximized windows"
+msgstr ""
+
+#: prefs.js:55
+msgid "Always on top / fullscreen"
+msgstr ""
+
+#: prefs.js:59
+msgid "Dark glass"
+msgstr ""
+
+#: prefs.js:60
+msgid "Light glass"
+msgstr ""
+
+#: prefs.js:61
+msgid "Solid"
+msgstr ""
+
+#: prefs.js:65
+msgid "Dot"
+msgstr ""
+
+#: prefs.js:66
+msgid "Dots"
+msgstr ""
+
+#: prefs.js:67
+msgid "Line"
+msgstr ""
+
+#: prefs.js:68
+msgid "None"
+msgstr ""
+
+#: prefs.js:72
+msgid "Automatic (GPU on GNOME 51)"
+msgstr ""
+
+#: prefs.js:112
+msgid "Appearance"
+msgstr ""
+
+#: prefs.js:115
+msgid "Dock"
+msgstr ""
+
+#: prefs.js:117
+msgid "Icon size"
+msgstr ""
+
+#: prefs.js:118
+msgid "Icon spacing"
+msgstr ""
+
+#: prefs.js:119
+msgid "Corner radius"
+msgstr ""
+
+#: prefs.js:120
+msgid "Background opacity"
+msgstr ""
+
+#: prefs.js:121
+msgid "Theme"
+msgstr ""
+
+#: prefs.js:122
+msgid "Hide tooltips"
+msgstr ""
+
+#: prefs.js:128
+msgid "Magnification"
+msgstr ""
+
+#: prefs.js:132
+msgid "Hover zoom"
+msgstr ""
+
+#: prefs.js:133
+msgid ""
+"Scale follows the pointer instantly. Only entering and leaving the dock is "
+"eased."
+msgstr ""
+
+#: prefs.js:136
+msgid "Maximum zoom"
+msgstr ""
+
+#: prefs.js:137
+msgid "Effect width"
+msgstr ""
+
+#: prefs.js:138
+msgid "Enter / leave speed"
+msgstr ""
+
+#: prefs.js:148
+msgid "Magic lamp"
+msgstr ""
+
+#: prefs.js:149
+msgid "The window shrinks into its dock slot as one object."
+msgstr ""
+
+#: prefs.js:152
+msgid "Duration (ms)"
+msgstr ""
+
+#: prefs.js:157
+msgid "Unminimize"
+msgstr ""
+
+#: prefs.js:160
+msgid "Sample grid"
+msgstr ""
+
+#: prefs.js:162
+msgid "Tiles across"
+msgstr ""
+
+#: prefs.js:163
+msgid "Tiles down"
+msgstr ""
+
+#: prefs.js:171
+msgid "The GPU shader bends every pixel."
+msgstr ""
+
+#: prefs.js:172
+msgid "The CPU mesh evaluates the formula on this grid."
+msgstr ""
+
+#: prefs.js:181
+msgid "Visibility"
+msgstr ""
+
+#: prefs.js:184
+msgid "Autohide / Intellihide"
+msgstr ""
+
+#: prefs.js:186
+msgid "Always visible (fixed)"
+msgstr ""
+
+#: prefs.js:187
+msgid "Autohide"
+msgstr ""
+
+#: prefs.js:188
+msgid "Intellihide (dodge windows)"
+msgstr ""
+
+#: prefs.js:189
+msgid "Intellihide mode"
+msgstr ""
+
+#: prefs.js:190
+msgid "Require pressure to show"
+msgstr ""
+
+#: prefs.js:191
+msgid "Pressure threshold"
+msgstr ""
+
+#: prefs.js:192
+msgid "Autohide in fullscreen"
+msgstr ""
+
+#: prefs.js:193
+msgid "Show dock for urgent apps"
+msgstr ""
+
+#: prefs.js:194
+msgid "Animation time (s)"
+msgstr ""
+
+#: prefs.js:195
+msgid "Show delay (s)"
+msgstr ""
+
+#: prefs.js:196
+msgid "Hide delay (s)"
+msgstr ""
+
+#: prefs.js:197
+msgid "Force hide"
+msgstr ""
+
+#: prefs.js:203
+msgid "Behaviour"
+msgstr ""
+
+#: prefs.js:206
+msgid "Click actions"
+msgstr ""
+
+#: prefs.js:208
+msgid "Primary click"
+msgstr ""
+
+#: prefs.js:209
+msgid "Shift+click"
+msgstr ""
+
+#: prefs.js:210
+msgid "Middle click"
+msgstr ""
+
+#: prefs.js:211
+msgid "Shift+middle click"
+msgstr ""
+
+#: prefs.js:212
+msgid "Scroll"
+msgstr ""
+
+#: prefs.js:214
+msgid "Previews & isolation"
+msgstr ""
+
+#: prefs.js:216
+msgid "Window previews"
+msgstr ""
+
+#: prefs.js:217
+msgid "Previews open by default in menu"
+msgstr ""
+
+#: prefs.js:218
+msgid "Preview size scale (0=auto)"
+msgstr ""
+
+#: prefs.js:219
+msgid "Isolate workspaces"
+msgstr ""
+
+#: prefs.js:220
+msgid "Urgent windows on all workspaces"
+msgstr ""
+
+#: prefs.js:221
+msgid "Isolate monitors"
+msgstr ""
+
+#: prefs.js:222
+msgid "Wiggle urgent apps"
+msgstr ""
+
+#: prefs.js:223
+msgid "Scroll to focused app"
+msgstr ""
+
+#: prefs.js:229
+msgid "Launchers"
+msgstr ""
+
+#: prefs.js:232
+msgid "Icons"
+msgstr ""
+
+#: prefs.js:234
+msgid "Show favorites"
+msgstr ""
+
+#: prefs.js:235
+msgid "Show running apps"
+msgstr ""
+
+#: prefs.js:236
+msgid "Running indicator"
+msgstr ""
+
+#: prefs.js:237
+msgid "Show Applications button"
+msgstr ""
+
+#: prefs.js:238
+msgid "Applications button at start"
+msgstr ""
+
+#: prefs.js:239
+msgid "Show trash"
+msgstr ""
+
+#: prefs.js:240
+msgid "Show mounts"
+msgstr ""
+
+#: prefs.js:241
+msgid "Only mounted volumes"
+msgstr ""
+
+#: prefs.js:242
+msgid "Show network volumes"
+msgstr ""
+
+#: prefs.js:243
+msgid "Isolate location windows"
+msgstr ""
+
+#: prefs.js:244
+msgid "Show Unity emblems"
+msgstr ""
+
+#: prefs.js:245
+msgid "Show notification counters"
+msgstr ""
+
+#: prefs.js:247
+msgid "App counter overrides notifications"
+msgstr ""
+
+#: prefs.js:248
+msgid "Skip overview on startup"
+msgstr ""
+
+#: prefs.js:254
+msgid "Monitors"
+msgstr ""
+
+#: prefs.js:257
+msgid "Placement"
+msgstr ""
+
+#: prefs.js:259
+msgid "Dock on every monitor"
+msgstr ""
+
+#: prefs.js:261
+msgid "Preferred monitor (connector or \"primary\")"
+msgstr ""
+
+#: prefs.js:267
+msgid "Shortcuts"
+msgstr ""
+
+#: prefs.js:270
+msgid "Hotkeys"
+msgstr ""
+
+#: prefs.js:272
+msgid "Super+number hotkeys"
+msgstr ""
+
+#: prefs.js:273
+msgid "Show number overlay"
+msgstr ""
+
+#: prefs.js:274
+msgid "Show dock for hotkeys"
+msgstr ""
+
+#: prefs.js:275
+msgid "Overlay shortcut"
+msgstr ""
+
+#: prefs.js:276
+msgid "Overlay timeout (s)"
+msgstr ""
+
+#: prefs.js:316 prefs.js:320
+msgid "Debug"
+msgstr ""
+
+#: prefs.js:321
+msgid "These tools stay off unless debug mode is on."
+msgstr ""
+
+#: prefs.js:324
+msgid "Debug mode"
+msgstr ""
+
+#: prefs.js:325
+msgid "Master switch for the tools below."
+msgstr ""
+
+#: prefs.js:326
+msgid "Show minimize spline"
+msgstr ""
+
+#: prefs.js:327
+msgid "Draws the path of the bottom edge while a window minimizes."
+msgstr ""
+
+#: prefs.js:328
+msgid "Ultra slow motion"
+msgstr ""
+
+#: prefs.js:329
+msgid "Minimize and restore take 6000 ms."
+msgstr ""
+
+#: prefs.js:330
+msgid "FPS"
+msgstr ""
+
+#: prefs.js:331
+msgid "Frames per second and 1% low, only while the dock is drawing."
+msgstr ""
+
+#: prefs.js:349
+msgid "About"
+msgstr ""
+
+#: prefs.js:359
+msgid "Version"
+msgstr ""
+
+#: prefs.js:362
+msgid "GNOME Shell"
+msgstr ""
+
+#: prefs.js:366
+msgid ""
+"The scene, motion and actor framework GnomeX Dock is built on. It moves "
+"values over time and writes them to the screen. The dock decides what a dock "
+"does."
+msgstr ""
+
+#: prefs.js:370
+msgid "Credits"
+msgstr ""
+
+#: prefs.js:372
+msgid "Author"
+msgstr ""
+
+#: prefs.js:373
+msgid "Copyright"
+msgstr ""
+
+#: prefs.js:374
+msgid "License"
+msgstr ""
+
+#: prefs.js:374
+msgid "GNU General Public License, version 3 or later"
+msgstr ""
+
+#: prefs.js:416
+msgid "Hardware"
+msgstr ""
+
+#: prefs.js:437
+msgid "Reuse the first picture"
+msgstr ""
+
+#: prefs.js:441
+msgid "Power saver"
+msgstr ""
+
+#: prefs.js:442
+msgid "Balanced"
+msgstr ""
+
+#: prefs.js:443
+msgid "Performance"
+msgstr ""
+
+#: prefs.js:444
+msgid "Power profile unavailable"
+msgstr ""
+
+#: prefs.js:446
+#, javascript-format
+msgid "%s. The bend keeps the first picture."
+msgstr ""
+
+#: prefs.js:447
+#, javascript-format
+msgid "%s. The bend copies the window every frame."
+msgstr ""
+
+#: prefs.js:456
+msgid "Classic lamp"
+msgstr ""
+
+#: src/dock/dockItems.js:113 src/dock/input/itemMenu.js:69
+msgid "Window"
+msgstr ""
+
+#: src/dock/dockItems.js:118
+msgid "Show Apps"
+msgstr ""
+
+#: src/dock/dockItems.js:140
+msgid "Stack"
+msgstr ""
+
+#: src/dock/input/itemMenu.js:61
+msgid "All Windows"
+msgstr ""
+
+#: src/dock/input/itemMenu.js:80
+msgid "New Window"
+msgstr ""
+
+#: src/dock/input/itemMenu.js:101
+msgid "Pin to Dock"
+msgstr ""
+
+#: src/dock/input/itemMenu.js:108
+msgid "Unpin from Dock"
+msgstr ""
+
+#: src/dock/input/itemMenu.js:132
+#, javascript-format
+msgid "Quit %d Window"
+msgid_plural "Quit %d Windows"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/dock/input/itemMenu.js:141
+msgid "GnomeX Dock Settings"
+msgstr ""
+
+#: src/dock/input/itemMenu.js:162
+msgid "Remove from Dock"
+msgstr ""
+
+#: src/services/locations.js:126
+msgid "Empty Trash"
+msgstr ""
+
+#: src/services/locations.js:132
+msgid "Trash"
+msgstr ""
+
+#: src/services/locations.js:273
+msgid "Mount"
+msgstr ""
+
+#: src/services/locations.js:280
+msgid "Unmount"
+msgstr ""
+
+#: src/services/locations.js:287
+msgid "Eject"
+msgstr ""
