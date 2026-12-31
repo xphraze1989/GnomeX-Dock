@@ -90,7 +90,7 @@ Open a pinned folder above the dock. The GNOME folder, stacks and Cloud all use 
 
 <table>
 <tr>
-<td valign="top" width="62%">
+<td valign="top">
 
 Drag one dock app onto another to create a GNOME folder, or drag an existing folder from Show Apps to pin it. In **Preferences → Folders**, pick a fading-stack layout for the dock icon — Pile, Cascade, Rise, Fan, 2 × 2 or Diamond — then customize a copy. The same library chooses how the folder opens: GNOME folder, straight stack, curved stack, or Cloud.
 
@@ -101,7 +101,7 @@ On Cloud, drag an icon anywhere on the field; drop it on another icon to swap. S
 Drag from a stack into a dock gap to pin an app, or onto another app to group them. Drop on a folder to append, or hold over it until it opens. To reorder a stack, drag an app or use Ctrl+↑/↓. Scroll or Page Up/Down to turn pages. The bottom app is the front of the folded stack.
 
 </td>
-<td valign="top" width="38%">
+<td valign="top" width="250">
 
 <img src="docs/media/stack.jpg" width="240" alt="A curved app stack with app names">
 
