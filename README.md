@@ -54,10 +54,6 @@ Look, zoom, and lamp behaviour are GnomeX’s own. Behavioural features follow d
 Mavericks Light and Dark sit on an angled glass shelf. The wallpaper, windows, icons and minimized thumbnails reflect in the glass.
 
 <p align="center">
-  <img src="docs/media/shelf.jpg" alt="Mavericks shelf theme on the desktop">
-</p>
-
-<p align="center">
   <img src="docs/media/shelf-detail.jpg" alt="Close-up of icons and reflections on the Mavericks shelf">
 </p>
 
@@ -91,14 +87,6 @@ GenieLike, Glide and Arc share one live window clone from minimize through the d
 
 <p align="center">
   <img src="docs/media/minimize.jpg" alt="A file manager window folding into the dock">
-</p>
-
-### App stacks
-
-Open a pinned folder as a curved stack with app names. Drag an app into a dock gap to pin it, or onto another app to group them.
-
-<p align="center">
-  <img src="docs/media/stacks.jpg" alt="A curved app stack fanning out above the dock">
 </p>
 
 ## Requirements
@@ -143,6 +131,10 @@ Select **Customize…** to save a named copy. Edit its timing, easing or path an
 
 ## Folders and stacks
 
+<table>
+<tr>
+<td valign="top">
+
 Drag one dock app onto another to create a GNOME folder, or drag an existing folder from Show Apps to pin it. In **Preferences → Folders**, pick a fading-stack layout for the dock icon — Pile, Cascade, Rise, Fan, 2 × 2 or Diamond — then customize a copy. The same library chooses how the folder opens: GNOME folder, straight stack, curved stack, or Cloud. Customize a copy to change timing, stack spacing or Cloud layout.
 
 On Cloud, drag an icon anywhere on the field; drop it on another icon to swap. The glass follows the icons. Snap to grid is optional. Each folder remembers its places. Clean up restores the grid. Click outside or press Escape to close.
@@ -152,6 +144,15 @@ On Cloud, drag an icon anywhere on the field; drop it on another icon to swap. T
 Drag from a straight or curved stack into a dock gap to pin an app, or onto another app to group them. Drop on a folder to append, or hold over it until it opens and choose a row. You can also drag a dock app directly into an open stack. Escape, or dropping outside the dock and stacks, cancels.
 
 To reorder a stack, drag an app to a new position or use Ctrl+↑/↓ on the focused app. Scroll or use Page Up/Down to turn pages. When dragging into a folder, hold over the page indicator to turn the page. The bottom app is the front of the folded stack.
+
+</td>
+<td valign="top" width="240">
+
+<img src="docs/media/stacks.jpg" width="220" alt="A curved app stack with app names">
+
+</td>
+</tr>
+</table>
 
 ## Develop
 
