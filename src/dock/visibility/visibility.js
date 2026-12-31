@@ -8,6 +8,8 @@ import GLib from 'gi://GLib';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {ANIMATION_SETTINGS} from '../../animationPresets.js';
+import {FOLDER_KEYS} from '../../folderIcons.js';
 import {setDingMargins} from './dingMargins.js';
 import {EdgeReveal} from './edgeReveal.js';
 import {IntellihideMonitor} from './intellihide.js';
@@ -81,7 +83,12 @@ export class VisibilityController {
 
         this._settingsChangedId = 0;
         try {
-            this._settingsChangedId = settings.settings.connect('changed', () => {
+            this._settingsChangedId = settings.settings.connect('changed', (_settings, key) => {
+                // Appearance changes never alter the monitor edge or its
+                // input callbacks. Dock.positionDock handles layout changes.
+                if (ANIMATION_SETTINGS.includes(key) || FOLDER_KEYS.includes(key) ||
+                    key === 'custom-themes' || key === 'active-custom-theme' || key === 'theme')
+                    return;
                 this._edge.reconfigure();
                 this._intellihide.scheduleCheck();
                 this.update();
@@ -138,6 +145,7 @@ export class VisibilityController {
             this._openFolders.delete(owner);
         if (wasOpen !== (this._openFolders.size > 0))
             this.update();
+        this._dock.setFolderOpenMagnify?.(this._openFolders.size > 0);
     }
 
     update() {

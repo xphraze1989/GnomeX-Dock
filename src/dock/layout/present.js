@@ -4,7 +4,7 @@
  * Callers pass world rectangles; the results are parent-space deltas.
  */
 
-export function slotPresentation(rest, presented) {
+export function slotPresentation(rest, presented, parentSlide = 0) {
     const scale = rest.height > 0 ? presented.height / rest.height : 1;
     const restCenter = rest.x + rest.width / 2;
     const presentedCenter = presented.x + presented.width / 2;
@@ -15,7 +15,8 @@ export function slotPresentation(rest, presented) {
     return {
         scale,
         translationX: presentedCenter - restCenter,
-        translationY: presentedBottom - restBottom,
+        // The parent already carries autohide. Only the launch hop is local.
+        translationY: presentedBottom - restBottom - parentSlide,
     };
 }
 

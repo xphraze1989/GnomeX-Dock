@@ -12,43 +12,69 @@ import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/ext
 
 import {ItemKind, resolveApp} from '../../items.js';
 
-/**
- * Open a context menu for a dock item above its actor.
- * Returns a close() function.
- */
-export function openItemMenu({dock, item, actor, onPreview, onQuit, quicklistItems}) {
-    if (item.kind === ItemKind.WINDOW)
-        return () => {};
+/** One consistently placed footer, including on otherwise empty menus. */
+export function addDockSettings(menu, dock) {
+    if (menu.length)
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+    menu.addAction(_('GnomeX Dock Settings'), () => {
+        Main.overview.hide();
+        dock.extension.openPreferences();
+    }, 'preferences-system-symbolic');
+}
 
-    const menu = new PopupMenu.PopupMenu(actor, 0.5, St.Side.BOTTOM);
+/** Shell 51 installs a controller on the source, but PopupMenu.destroy()
+ * only disconnects the signals. Don't accumulate actions on reused hits. */
+export function destroyDockMenu(menu) {
+    const controller = menu._keyController;
+    if (menu.sourceActor && controller?.get_actor?.() === menu.sourceActor)
+        menu.sourceActor.remove_action(controller);
+    menu.destroy();
+}
+
+/** A null item is a click on the background, padding or a gap. */
+export function openItemMenu({dock, item, actor, onPreview, onQuit, quicklistItems, onDestroy}) {
+    const source = actor?._hit ?? dock.captureActor;
+    const menu = new PopupMenu.PopupMenu(source, 0.5, St.Side.BOTTOM);
+    if (!actor) {
+        const [left] = source.get_transformed_position();
+        const [width] = source.get_transformed_size();
+        menu.setSourceAlignment((global.get_pointer()[0] - left) / Math.max(1, width));
+    }
     // Leave the shell's popup-menu-boxpointer and popup-menu-content
     // styles alone. Adding a background or border here paints a second
     // frame around the menu the shell already draws.
     Main.uiGroup.add_child(menu.actor);
     menu.actor.hide();
 
-    const manager = new PopupMenu.PopupMenuManager(actor);
+    const manager = new PopupMenu.PopupMenuManager(source);
     manager.addMenu(menu);
 
-    let placeId = 0;
-    const close = () => {
-        if (placeId) {
-            GLib.source_remove(placeId);
-            placeId = 0;
-        }
-        try {
-            menu.close();
-        } catch {
-            // ignore
-        }
-        try {
-            menu.destroy();
-        } catch {
-            // ignore
-        }
+    let cleanupId = 0;
+    let disposed = false;
+    const dispose = () => {
+        if (disposed)
+            return;
+        disposed = true;
+        if (cleanupId)
+            GLib.source_remove(cleanupId);
+        destroyDockMenu(menu);
+        onDestroy();
     };
+    // Let Shell complete item activation and release the popup grab first,
+    // including when animations are disabled and menu-closed is synchronous.
+    menu.connect('menu-closed', () => {
+        if (disposed || cleanupId)
+            return;
+        cleanupId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            cleanupId = 0;
+            dispose();
+            return GLib.SOURCE_REMOVE;
+        });
+    });
+    Main.overview.connectObject('hiding', () => menu.close(), menu.actor);
+    source.connectObject('destroy', dispose, menu.actor);
 
-    if (item.kind === ItemKind.APP) {
+    if (item?.kind === ItemKind.APP) {
         const app = resolveApp(item.id);
         const name = app?.get_name?.() ?? item.id;
         const title = new PopupMenu.PopupMenuItem(name, {reactive: false});
@@ -58,64 +84,36 @@ export function openItemMenu({dock, item, actor, onPreview, onQuit, quicklistIte
 
         const windows = app?.get_windows?.() ?? [];
         if (windows.length > 0 && dock.config.showWindowsPreview && onPreview) {
-            const all = new PopupMenu.PopupMenuItem(_('All Windows'));
-            all.connect('activate', () => {
-                onPreview(app);
-                close();
-            });
-            menu.addMenuItem(all);
+            menu.addAction(_('All Windows'), () => onPreview(app));
         } else if (windows.length > 0) {
             for (const w of windows) {
                 const label = w.get_title?.() || _('Window');
-                const mi = new PopupMenu.PopupMenuItem(label);
-                mi.connect('activate', () => {
-                    Main.activateWindow(w);
-                    close();
-                });
-                menu.addMenuItem(mi);
+                menu.addAction(label, () => Main.activateWindow(w));
             }
         }
 
-        if (app?.can_open_new_window?.()) {
-            const nw = new PopupMenu.PopupMenuItem(_('New Window'));
-            nw.connect('activate', () => {
-                app.open_new_window(-1);
-                close();
-            });
-            menu.addMenuItem(nw);
-        }
+        if (app?.can_open_new_window?.())
+            menu.addAction(_('New Window'), () => app.open_new_window(-1));
 
         for (const action of app?.app_info?.list_actions?.() ?? []) {
             const label = app.app_info.get_action_name(action);
-            const mi = new PopupMenu.PopupMenuItem(label);
-            mi.connect('activate', () => {
-                app.launch_action(action, global.create_app_launch_context(0, -1));
-                close();
-            });
-            menu.addMenuItem(mi);
+            menu.addAction(label, () =>
+                app.launch_action(action, global.create_app_launch_context(0, -1)));
         }
 
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         if (item._ephemeral) {
-            const pin = new PopupMenu.PopupMenuItem(_('Pin to Dock'));
-            pin.connect('activate', () => {
-                dock.model.pinApp(item.id);
-                close();
-            });
-            menu.addMenuItem(pin);
+            menu.addAction(_('Pin to Dock'), () => dock.model.pinApp(item.id));
         } else {
-            const unpin = new PopupMenu.PopupMenuItem(_('Unpin from Dock'));
-            unpin.connect('activate', () => {
+            menu.addAction(_('Unpin from Dock'), () => {
                 dock.model.unpinApp(item.id);
                 try {
                     AppFavorites.getAppFavorites().removeFavorite(item.id);
                 } catch {
                     // ignore
                 }
-                close();
             });
-            menu.addMenuItem(unpin);
         }
 
         if (quicklistItems?.length) {
@@ -130,70 +128,22 @@ export function openItemMenu({dock, item, actor, onPreview, onQuit, quicklistIte
             const quitLabel = windows.length === 1
                 ? _('Quit')
                 : ngettext('Quit %d Window', 'Quit %d Windows', windows.length).replace('%d', String(windows.length));
-            const quit = new PopupMenu.PopupMenuItem(quitLabel);
-            quit.connect('activate', () => {
-                onQuit(app);
-                close();
-            });
-            menu.addMenuItem(quit);
+            menu.addAction(quitLabel, () => onQuit(app));
         }
-    } else if (item.kind === ItemKind.SHOW_APPS) {
-        const prefs = new PopupMenu.PopupMenuItem(_('GnomeX Dock Settings'));
-        prefs.connect('activate', () => {
-            try {
-                dock.extension.openPreferences();
-            } catch {
-                // ignore
-            }
-            close();
-        });
-        menu.addMenuItem(prefs);
-    } else if (item.kind === ItemKind.LOCATION) {
-        for (const action of item.actions ?? []) {
-            const mi = new PopupMenu.PopupMenuItem(action.label);
-            mi.connect('activate', () => {
-                action.run?.();
-                close();
-            });
-            menu.addMenuItem(mi);
-        }
-    } else if (item.kind === ItemKind.FILE || item.kind === ItemKind.FOLDER ||
-               item.kind === ItemKind.STACK || item.kind === ItemKind.APP_FOLDER) {
-        const rem = new PopupMenu.PopupMenuItem(_('Remove from Dock'));
-        rem.connect('activate', () => {
+    } else if (item?.kind === ItemKind.LOCATION) {
+        for (const action of item.actions ?? [])
+            menu.addAction(action.label, () => action.run?.());
+    } else if ([ItemKind.FILE, ItemKind.FOLDER, ItemKind.STACK, ItemKind.APP_FOLDER].includes(item?.kind)) {
+        menu.addAction(_('Remove from Dock'), () => {
             const idx = dock.model.items.indexOf(actor._item);
             if (idx >= 0)
                 dock.model.removeAt(idx);
-            close();
         });
-        menu.addMenuItem(rem);
     }
 
+    addDockSettings(menu, dock);
     menu.open();
-    menu.actor.show();
-
-    // Position above the actor
-    placeId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-        placeId = 0;
-        try {
-            const [x, y] = actor.get_transformed_position();
-            menu.actor.set_position(x, y - menu.actor.height - 8);
-        } catch {
-            // ignore
-        }
-        return GLib.SOURCE_REMOVE;
-    });
-
-    const hideId = Main.overview.connect('hiding', close);
-    const origDestroy = close;
-    return () => {
-        try {
-            Main.overview.disconnect(hideId);
-        } catch {
-            // ignore
-        }
-        origDestroy();
-    };
+    return dispose;
 }
 
 /**

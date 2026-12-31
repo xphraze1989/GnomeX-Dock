@@ -15,6 +15,8 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 
+import {destroyDockMenu} from './itemMenu.js';
+
 const PREVIEW_MAX_WIDTH = 250;
 const PREVIEW_MAX_HEIGHT = 150;
 const MAX_TEXTURE_ATTEMPTS = 15;
@@ -74,7 +76,7 @@ export class WindowPreviewMenu {
         });
         this._box = new St.BoxLayout({
             style_class: 'gnomex-window-preview-list',
-            vertical: false,
+            orientation: Clutter.Orientation.HORIZONTAL,
             x_expand: true,
         });
         if ('child' in this._scroll)
@@ -162,7 +164,7 @@ export class WindowPreviewMenu {
         }
 
         try {
-            this._menu?.destroy();
+            destroyDockMenu(this._menu);
         } catch {
             // ignore
         }
@@ -244,7 +246,7 @@ class WindowPreviewItem {
         this.actor.connect('clicked', () => this._onActivate?.());
 
         const layout = new St.BoxLayout({
-            vertical: true,
+            orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
         });
         this.actor.set_child(layout);

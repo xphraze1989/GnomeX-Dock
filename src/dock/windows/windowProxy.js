@@ -11,13 +11,13 @@
  *   slotRect     read live (every paint) from the dock slot — includes
  *                magnification, dock reflow, everything
  *
- * The bend itself comes from one animations/*.anim formula. The CPU mesh
- * evaluates that formula in JavaScript. The GPU vertex shader is the same
- * formula, compiled to GLSL. Neither path has a second handwritten shader.
+ * Each flight uses one animations/*.anim formula. Rectangular paths use
+ * the live clone's transform directly. For bends, the CPU mesh and GPU
+ * fragment shader use the same formula, compiled to JavaScript and GLSL.
  *
  * Rendering path by p:
  *   p == 0        identity transform (pixel-identical to the real actor)
- *   0 < p < 1     the selected formula, as a bend on top of the clone's
+ *   0 < p < 1     a direct transform or a bend on top of the clone's
  *                 slide into the slot. CPU evaluates the formula per vertex.
  *                 GPU runs that same formula once per pixel, on one
  *                 rectangle, with no vertex grid.
@@ -30,9 +30,8 @@ import Cogl from 'gi://Cogl';
 import GObject from 'gi://GObject';
 
 import {gpuShaderSource, stageToParent} from '../../../engine/index.js';
+import {affinePose} from '../../animationPresets.js';
 import {
-    BOTTOM_ARRIVES,
-    ROW_LAG,
     frameAffine,
     interpolatedAffine,
     offscreenFboOffset,
@@ -59,27 +58,19 @@ const GPU_UNIFORMS = [
     ['genie_which', 1],
 ];
 
-export {BOTTOM_ARRIVES, ROW_LAG};
-
 export const LampEffect = GObject.registerClass({
     GTypeName: 'GnomeXLampEffect',
 }, class LampEffect extends Clutter.DeformEffect {
     _init(params = {}) {
         super._init();
         this._getSlotLocal = params.getSlotLocal;
-        this._minimize = params.minimize;
-        this._unminimize = params.unminimize ?? params.minimize;
-        this._phase = 'minimize';
+        this._animation = params.animation;
         this._p = 0;
         this._frame = {x: 0, y: 0, w: 1, h: 1};
         this._slotCache = null;
         this._pose = {sx: 1, sy: 1, tx: 0, ty: 0};
         this.failed = false;
         this.set_n_tiles(params.tilesX ?? 1, params.tilesY ?? 8);
-    }
-
-    setPhase(phase) {
-        this._phase = phase === 'unminimize' ? 'unminimize' : 'minimize';
     }
 
     setFrameFractions(f) {
@@ -112,14 +103,10 @@ export const LampEffect = GObject.registerClass({
         this.invalidate();
     }
 
-    _active() {
-        return this._phase === 'unminimize' ? this._unminimize : this._minimize;
-    }
-
     vfunc_deform_vertex(textureW, textureH, v) {
         if (!this._slotCache)
             this._slotCache = this._getSlotLocal?.() ?? null;
-        const anim = this._active();
+        const anim = this._animation;
         const slot = this._slotCache;
         if (!anim || !slot) {
             v.x = v.tx * textureW;
@@ -180,9 +167,7 @@ export const GpuLampEffect = GObject.registerClass({
     _init(params = {}) {
         super._init();
         this._getSlotLocal = params.getSlotLocal;
-        this._minimize = params.minimize;
-        this._unminimize = params.unminimize ?? params.minimize;
-        this._phase = 'minimize';
+        this._animation = params.animation;
         this._p = 0;
         this._frame = {x: 0, y: 0, w: 1, h: 1};
         this._slot = {x: 0, y: 0, width: 1, height: 1};
@@ -201,11 +186,11 @@ export const GpuLampEffect = GObject.registerClass({
     }
 
     _buildSnippet() {
-        const minimize = this._minimize;
-        const unminimize = this._unminimize;
-        if (!minimize?.glsl || !unminimize?.glsl)
+        if (!this._animation?.glsl)
             throw new Error('animation has no shader');
-        const shader = gpuShaderSource(minimize, unminimize);
+        // Both branches retrace this flight. A new preset is installed only
+        // when departing from a fully settled endpoint.
+        const shader = gpuShaderSource(this._animation, this._animation);
         // TEXTURE_LOOKUP is a layer hook. ShaderEffect would reject it.
         const snippet = Cogl.Snippet.new(
             Cogl.SnippetHook.TEXTURE_LOOKUP,
@@ -213,10 +198,6 @@ export const GpuLampEffect = GObject.registerClass({
             null);
         snippet.set_replace(shader.replace);
         this._snippet = snippet;
-    }
-
-    setPhase(phase) {
-        this._phase = phase === 'unminimize' ? 'unminimize' : 'minimize';
     }
 
     setFrameFractions(f) {
@@ -252,12 +233,8 @@ export const GpuLampEffect = GObject.registerClass({
         this._hasFrame = false;
     }
 
-    _active() {
-        return this._phase === 'unminimize' ? this._unminimize : this._minimize;
-    }
-
     _coverage() {
-        const anim = this._active();
+        const anim = this._animation;
         const pose = this._pose ?? {sx: 1, sy: 1, tx: 0, ty: 0};
         const w = this._actorW;
         const h = this._actorH;
@@ -401,7 +378,7 @@ export const GpuLampEffect = GObject.registerClass({
             genie_rigid: [pose.sx, pose.sy, pose.tx, pose.ty],
             genie_box: [box.x, box.y, box.w, box.h],
             genie_uv: this._uv,
-            genie_which: [this._phase === 'unminimize' ? 1 : 0],
+            genie_which: [0],
         };
         for (const [name, components] of GPU_UNIFORMS) {
             const value = values[name];
@@ -453,10 +430,9 @@ export class WindowProxy {
      * @param {number} [opts.tilesX] CPU mesh tiles across
      * @param {number} [opts.tilesY] CPU mesh tiles down
      * @param {boolean} [opts.gpu] run the formula in a vertex shader
-     * @param {object} [opts.minimize] compiled minimize animation
-     * @param {object} [opts.unminimize] compiled unminimize animation
+     * @param {object} [opts.animation] compiled animation for this flight
      */
-    constructor({windowActor, metaWindow, layer, getSlotRect, tilesX = 1, tilesY = 8, geometry = null, gpu = false, minimize = null, unminimize = null, onHardware = null, freeze = false}) {
+    constructor({windowActor, metaWindow, layer, getSlotRect, tilesX = 1, tilesY = 8, geometry = null, gpu = false, animation = null, onHardware = null, freeze = false}) {
         this._windowActor = windowActor;
         this._metaWindow = metaWindow;
         this._layer = layer;
@@ -464,11 +440,9 @@ export class WindowProxy {
         this._geometry = geometry;
         this._tilesX = tilesX;
         this._tilesY = tilesY;
-        this._minimize = minimize;
-        this._unminimize = unminimize ?? minimize;
+        this._preferGpu = gpu;
         this._onHardware = onHardware;
         this._freeze = !!freeze;
-        this._phase = 'minimize';
         this._gpu = false;
         this._p = 0;
         this._destroyed = false;
@@ -483,17 +457,27 @@ export class WindowProxy {
         this._frame = {x: 0, y: 0, w: 1, h: 1};
         this.placeAtWindow();
 
-        this._effect = this._createEffect(gpu);
-        this._effect.setFrameFractions(this._frame);
-        this.clone.add_effect_with_name('gnomex-lamp', this._effect);
-        this._effect.enabled = false;
-
+        this.setAnimation(animation);
         this.sync();
     }
 
-    setPhase(phase) {
-        this._phase = phase === 'unminimize' ? 'unminimize' : 'minimize';
-        this._effect?.setPhase(this._phase);
+    /** Only switch at an endpoint. The clone, frame and live slot survive. */
+    setAnimation(animation) {
+        if (this._animation === animation)
+            return;
+        this._animation = animation;
+        if (this._effect)
+            this.clone.remove_effect(this._effect);
+        this._effect = null;
+        this._gpu = false;
+        if (!animation || animation.affine) {
+            this._note('Direct transform');
+            return;
+        }
+        this._effect = this._createEffect(this._preferGpu);
+        this._effect.setFrameFractions(this._frame);
+        this.clone.add_effect_with_name('gnomex-lamp', this._effect);
+        this._effect.enabled = false;
     }
 
     _note(text) {
@@ -511,15 +495,13 @@ export class WindowProxy {
         const params = {
             tilesX: this._tilesX,
             tilesY: this._tilesY,
-            minimize: this._minimize,
-            unminimize: this._unminimize,
+            animation: this._animation,
             getSlotLocal: () => this._slotLocal(),
             freeze: this._freeze,
         };
         if (gpu) {
             try {
                 const effect = new GpuLampEffect(params);
-                effect.setPhase(this._phase);
                 this._gpu = true;
                 if (note)
                     this._note(params.freeze ? 'GPU shader · first picture' : 'GPU shader');
@@ -533,9 +515,7 @@ export class WindowProxy {
         } else if (note) {
             this._note('CPU mesh');
         }
-        const effect = new LampEffect(params);
-        effect.setPhase(this._phase);
-        return effect;
+        return new LampEffect(params);
     }
 
     /** Swap a broken GPU bend for the CPU mesh without touching Cogl paint. */
@@ -661,6 +641,14 @@ export class WindowProxy {
             if (!slot) {
                 this._setIdentity();
                 this._setEffectEnabled(false);
+            } else if (!this._effect) {
+                const {width, height} = this.clone;
+                if (width > 0 && height > 0) {
+                    const pose = this._animation
+                        ? affinePose(this._animation, width, height, this._frame, slot, p)
+                        : interpolatedAffine(frameAffine(this._frame, slot, width, height), p);
+                    applyClonePose(this.clone, pose);
+                }
             } else {
                 // The clone carries the straight slide into the slot. The
                 // formula only adds the bend, in the clone's own pixels, so
@@ -670,7 +658,6 @@ export class WindowProxy {
                     p);
                 applyClonePose(this.clone, pose);
                 this._setEffectEnabled(true);
-                this._effect.setPhase(this._phase);
                 this._effect.setFlight({
                     progress: p,
                     frame: this._frame,
@@ -684,7 +671,7 @@ export class WindowProxy {
     }
 
     _setEffectEnabled(enabled) {
-        if (this._effect.enabled === enabled)
+        if (!this._effect || this._effect.enabled === enabled)
             return;
         this._effect.enabled = enabled;
         if (enabled)
@@ -733,7 +720,7 @@ export class WindowProxy {
      * own schedule, so these are not the same curve.
      */
     debugSpline(samples = 48) {
-        const anim = this._minimize;
+        const anim = this._animation;
         if (!anim || this._destroyed || !this.clone)
             return null;
         const slot = this._slotLocal();
@@ -808,7 +795,8 @@ export class WindowProxy {
             return;
         this._destroyed = true;
         try {
-            this.clone.remove_effect(this._effect);
+            if (this._effect)
+                this.clone.remove_effect(this._effect);
         } catch {
             // ignore
         }

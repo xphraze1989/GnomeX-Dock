@@ -20,13 +20,12 @@ import {ItemKind, resolveApp} from '../../items.js';
 import {StackPopup} from './stack.js';
 import {FolderStack} from './folderStack.js';
 import {FolderPreview} from './folderStack/preview.js';
-import {openItemMenu, showTooltip, placeTooltip} from './itemMenu.js';
+import {addDockSettings, openItemMenu, showTooltip, placeTooltip} from './itemMenu.js';
 import {decideAction, AppActionRunner, ScrollAction} from './appActions.js';
 import {WindowPreviewMenu} from './windowPreviews.js';
 import {LaunchFeedback} from './launchFeedback.js';
 
 const SCROLL_DEAD_MS = 250;
-const MENU_HOVER_RELEASE_MS = 300;
 const TOOLTIP_DELAY_MS = 150;
 
 export class DockInput {
@@ -34,7 +33,6 @@ export class DockInput {
     constructor(dock) {
         this._dock = dock;
         this._menuClose = null;
-        this._menuHoverId = 0;
         this._scrollDeadId = 0;
         this._tooltip = null;
         this._tooltipActor = null;
@@ -58,6 +56,13 @@ export class DockInput {
 
     get menuOpen() {
         return !!this._menuClose;
+    }
+
+    onBackgroundPress(event) {
+        if (event.get_button() !== Clutter.BUTTON_SECONDARY)
+            return Clutter.EVENT_PROPAGATE;
+        this._openMenu(null, null);
+        return Clutter.EVENT_STOP;
     }
 
     /**
@@ -105,8 +110,8 @@ export class DockInput {
         });
         hit.connect('button-press-event', (_a, event) => {
             const button = event.get_button();
-            if (button === 3) {
-                this._openMenu(item, actor);
+            if (button === Clutter.BUTTON_SECONDARY) {
+                this._openMenu(actor._item, actor);
                 return Clutter.EVENT_STOP;
             }
             if (button === 2) {
@@ -120,8 +125,9 @@ export class DockInput {
             return Clutter.EVENT_PROPAGATE;
         });
         hit.connect('scroll-event', (_a, event) => this._onIconScroll(item, event));
+        hit.connect('motion-event', () => dock.requestPointerSample());
         hit.connect('notify::hover', () => {
-            if (hit.hover && !this._folderStack && !this._dock.drag?.active && !this._dock.config.hideTooltip)
+            if (hit.hover && !this.menuOpen && !this._folderStack && !this._dock.drag?.active && !this._dock.config.hideTooltip)
                 this._scheduleTooltip(actor, actor.accessible_name);
             else if (!hit.hover)
                 this.clearTooltip();
@@ -229,6 +235,8 @@ export class DockInput {
             appSpreadSupported: !!dock.manager?.appSpread?.supported,
         });
         const launched = this._actionRunner.execute(decision, {app, windows});
+        if (launched)
+            dock.noteLaunchActivated?.(app.get_id());
         if (launched && key)
             this._launch.bounce(app, key);
     }
@@ -305,7 +313,6 @@ export class DockInput {
         this._dropStack?.destroy();
         this._menuClose?.();
         this._menuClose = null;
-        this._clearMenuHoverTimeout();
         this.clearTooltip();
         this._stackPopup?.close?.();
         this._stackPopup = null;
@@ -388,6 +395,7 @@ export class DockInput {
             side: St.Side.BOTTOM,
             monitorIndex: dock.monitorIndex,
         });
+        addDockSettings(this._previewMenu.menu, dock);
         this._previewMenu.open(app, windows);
     }
 
@@ -395,11 +403,15 @@ export class DockInput {
         const dock = this._dock;
         this._menuClose?.();
         this.clearTooltip();
-        dock.visibility?.setIgnoreHover?.(true);
+        dock.visibility?.setFolderOpen(this, true);
         this._menuClose = openItemMenu({
             dock,
             item,
             actor,
+            onDestroy: () => {
+                this._menuClose = null;
+                dock.visibility?.setFolderOpen(this, false);
+            },
             onPreview: app => this._openPreviews(app, dock.interestingWindows(app)),
             onQuit: app => {
                 for (const w of app.get_windows()) {
@@ -411,31 +423,18 @@ export class DockInput {
                 }
             },
         });
-        // Re-enable hover tracking after a beat (menu manager closes async)
-        this._clearMenuHoverTimeout();
-        this._menuHoverId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, MENU_HOVER_RELEASE_MS, () => {
-            this._menuHoverId = 0;
-            if (!this._menuClose)
-                this._dock?.visibility?.setIgnoreHover?.(false);
-            return GLib.SOURCE_REMOVE;
-        });
-    }
-
-    _clearMenuHoverTimeout() {
-        if (this._menuHoverId) {
-            GLib.source_remove(this._menuHoverId);
-            this._menuHoverId = 0;
-        }
     }
 
     _openStack(item, actor) {
         this._stackPopup?.close();
+        const rest = this._dock.config.folderOpenMagnify === 'hold'
+            ? null : this._dock.layout.restRectFor(actor._slotKey);
         const [x, y] = actor.get_transformed_position();
         const [w, h] = actor.get_transformed_size();
         this._stackPopup = new StackPopup({
             dock: this._dock,
             item,
-            anchor: {x, y, width: w, height: h},
+            anchor: rest ?? {x, y, width: w, height: h},
             iconSize: this._dock.config.iconSize,
             onActivate: child => this.activate(child, actor, 1, {}),
             onClose: () => {

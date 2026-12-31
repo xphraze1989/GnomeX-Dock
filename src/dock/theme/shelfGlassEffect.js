@@ -1,207 +1,176 @@
-/**
- * Mavericks-style angled glass shelf (GPU).
- * Shell 51: Clutter.ShaderEffect.new_with_snippet + Cogl.Snippet (FRAGMENT).
- * Trapezoid floor with 45° sides + thin front lip. Samples cogl_sampler0.
- */
-
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
+import GObject from 'gi://GObject';
+import {rgb} from '../../appearance.js';
 
-/** @param {'light'|'dark'} variant */
-export function shelfParams(variant, opacity = 0.72, cornerRadius = 18) {
-    const light = variant === 'light';
-    return {
-        opacity: Math.min(1, Math.max(0.35, opacity)),
-        cornerRadius: Math.max(0, cornerRadius),
-        tint: light
-            ? [0.88, 0.90, 0.94]
-            : [0.16, 0.17, 0.20],
-        tintStrength: light ? 0.48 : 0.62,
-        specular: light ? 0.62 : 0.38,
-        refraction: light ? 0.022 : 0.016,
-        lipBright: light ? 0.28 : 0.20,
-        edge: light
-            ? [1.0, 1.0, 1.0, 0.65]
-            : [0.95, 0.97, 1.0, 0.35],
-    };
-}
-
-const SHELF_DECL = `
-uniform float opacity;
-uniform float corner_radius;
-uniform float width;
-uniform float height;
-uniform float tint_r;
-uniform float tint_g;
-uniform float tint_b;
-uniform float tint_strength;
-uniform float specular;
-uniform float refraction;
-uniform float inset_back;
-uniform float lip_frac;
-uniform float lip_bright;
-uniform float icon_bottom;
-uniform float edge_r;
-uniform float edge_g;
-uniform float edge_b;
-uniform float edge_a;
-
-float sdTrapezoidFloor(vec2 uv, float y0, float y1, float inset0) {
-  // y0 = back (near icons), y1 = front (near lip). 45°: inset shrinks linearly.
-  float t = clamp((uv.y - y0) / max(y1 - y0, 1e-4), 0.0, 1.0);
-  float inset = mix(inset0, 0.0, t);
-  float left = inset;
-  float right = 1.0 - inset;
-  float dx = max(left - uv.x, uv.x - right);
-  float dy = max(y0 - uv.y, uv.y - y1);
-  return length(max(vec2(dx, dy), 0.0)) + min(max(dx, dy), 0.0);
-}
+// Work in logical pixels, not normalized distances: a one-pixel glint on
+// the long edge must also be one pixel on the bevel of a very wide dock.
+const DECLARATIONS = `
+uniform float shelf_width;
+uniform float back_y;
+uniform float mirror_y;
+uniform vec4 screen_rect;
+uniform float front_y;
+uniform float lip_height;
+uniform float side_inset;
+uniform float end_radius;
+uniform vec3 rear_color;
+uniform vec3 front_color;
+uniform vec3 lip_color;
+uniform float screen_fraction;
+uniform float perspective_gain;
+uniform float softness;
+uniform float mirror_gain;
+uniform float edge_gain;
+uniform float contact_gain;
+uniform float density;
 `;
 
-const SHELF_BODY = `
+const FRAGMENT = `
 vec2 uv = cogl_tex_coord_in[0].st;
-float lipTop = 1.0 - clamp(lip_frac, 0.02, 0.35);
-float yBack = clamp(icon_bottom, 0.02, lipTop - 0.01);
-float inset0 = clamp(inset_back, 0.0, 0.45);
-
-float floorD = sdTrapezoidFloor(uv, yBack, lipTop, inset0);
-float lipRad = min(corner_radius, min(width, height * lip_frac)) / max(width, 1.0);
-// Lip follows the front of the floor (full width, slight end round).
-vec2 lipHalf = vec2(0.5 - lipRad * 0.1, (1.0 - lipTop) * 0.5);
-vec2 lipC = vec2(0.5, (lipTop + 1.0) * 0.5);
-vec2 lipQ = abs(uv - lipC) - lipHalf + vec2(lipRad);
-float lipD = min(max(lipQ.x, lipQ.y), 0.0) + length(max(lipQ, 0.0)) - lipRad;
-
-float d = min(floorD, lipD);
-float aa = max(fwidth(d), 0.75 / max(height, 1.0));
-float mask = 1.0 - smoothstep(-aa, aa, d);
-if (mask <= 0.001) {
-  cogl_color_out = vec4(0.0);
+vec2 size = vec2(shelf_width, front_y + lip_height);
+vec2 p = uv * size;
+float depth = front_y - back_y;
+float t = clamp((p.y - back_y) / depth, 0.0, 1.0);
+float side = min(p.x, size.x - p.x);
+float slope = side_inset / depth;
+float bevel = (side - side_inset * (1.0 - t)) * inversesqrt(1.0 + slope * slope);
+float edge = min(p.y - back_y, bevel);
+float aa = max(0.25, 0.55 * fwidth(p.y));
+float face = smoothstep(-aa, aa, p.y - front_y);
+vec2 corner = max(vec2(end_radius - side, p.y - size.y + end_radius), vec2(0.0));
+float rim = min(side, end_radius - length(corner));
+float mask = smoothstep(-aa, aa, min(edge, rim));
+if (mask <= 0.0) {
+    cogl_color_out = vec4(0.0);
 } else {
-  float onLip = 1.0 - smoothstep(-aa, aa, lipD);
-  float onFloor = (1.0 - smoothstep(-aa, aa, floorD)) * (1.0 - onLip);
+    // The rear edge sees the nearest row above the shelf. Towards the
+    // front, look progressively further up the same column of the desktop.
+    float distanceUp = mix(t, t * t, perspective_gain);
+    vec2 screen = vec2(uv.x, 1.0 - distanceUp * screen_fraction);
+    vec2 spread = vec2((0.65 + t * 1.35) / size.x, 0.65 * screen_fraction / depth) * softness;
+    vec2 rayUV = screen_rect.xy + clamp(screen, spread, 1.0 - spread) * screen_rect.zw;
+    vec2 roughness = spread * screen_rect.zw;
+    vec3 reflection = texture2D(cogl_sampler1, rayUV).rgb * 0.50;
+    reflection += texture2D(cogl_sampler1, rayUV + roughness).rgb * 0.25;
+    reflection += texture2D(cogl_sampler1, rayUV - roughness).rgb * 0.25;
 
-  float floorT = clamp((uv.y - yBack) / max(lipTop - yBack, 1e-4), 0.0, 1.0);
-  float bend = (1.0 - floorT) * (1.0 - floorT);
-  vec2 offset = vec2(
-    (uv.x - 0.5) * refraction * bend * 2.5,
-    -refraction * (0.25 + bend * 0.9)
-  );
-  vec2 sampleUv = clamp(uv + offset * onFloor, vec2(0.001), vec2(0.999));
-  vec4 back = texture2D(cogl_sampler0, sampleUv);
+    vec3 plate = mix(rear_color, front_color, smoothstep(0.0, 1.14, t));
+    plate += 0.12 * (1.0 - smoothstep(0.0, 0.40, t));
+    // Opacity controls the silver/smoke coating, not transmission of
+    // unrelated pixels underneath the dock. Only the silhouette is masked.
+    float coating = screen_rect.z > 0.0 ? density * mix(0.94, 0.65, t) : 1.0;
+    vec4 color = vec4(mix(reflection, plate, coating), 1.0);
 
-  vec3 tint = vec3(tint_r, tint_g, tint_b);
-  vec3 floorCol = mix(back.rgb, tint, tint_strength);
-  floorCol = mix(tint, floorCol, clamp(back.a + 0.4, 0.0, 1.0));
-  floorCol *= mix(0.78, 1.08, floorT);
-  float sheen = pow(clamp(1.0 - abs(floorT - 0.35) * 2.2, 0.0, 1.0), 2.0) * specular;
-  floorCol += vec3(sheen);
+    float h = p.y - mirror_y;
+    float span = front_y - mirror_y;
+    // A narrow contact shadow follows the actual silhouette, not the slot.
+    float contact = 1.0 - smoothstep(0.0, span * 0.40, abs(h + 0.6));
+    if (contact > 0.0) {
+        vec2 foot = vec2(uv.x, (mirror_y - span * 0.30) / size.y);
+        vec2 spread = vec2(span * 0.22 / size.x, 0.0);
+        float coverage = texture2D(cogl_sampler0, foot).a * 0.50
+                       + texture2D(cogl_sampler0, foot + spread).a * 0.25
+                       + texture2D(cogl_sampler0, foot - spread).a * 0.25;
+        color = mix(color, vec4(0.01, 0.015, 0.02, 1.0), contact_gain * coverage * contact);
+    }
 
-  float lipV = clamp((uv.y - lipTop) / max(1.0 - lipTop, 1e-4), 0.0, 1.0);
-  vec3 lipCol = tint * (1.0 + lip_bright * (1.0 - lipV * 0.65));
-  lipCol = mix(lipCol, back.rgb, 0.18 * (1.0 - tint_strength));
-  lipCol += vec3(specular * 0.35 * (1.0 - lipV));
+    // Project a ray back onto the upright icon row. The reflected distance
+    // grows faster towards the viewer. Sample premultiplied RGBA so holes
+    // stay transparent and the blurred perimeter doesn't acquire a black rim.
+    float v = clamp(h / span, 0.0, 1.0);
+    if (h > -aa && p.y < front_y + aa) {
+        vec2 ray = vec2(uv.x, (mirror_y - h * (1.38 + 0.48 * v)) / size.y);
+        vec2 blur = vec2(0.36 + v * v * span * 0.14) * softness / size;
+        vec4 reflected = texture2D(cogl_sampler0, ray) * 0.40;
+        reflected += texture2D(cogl_sampler0, ray + blur) * 0.15;
+        reflected += texture2D(cogl_sampler0, ray - blur) * 0.15;
+        reflected += texture2D(cogl_sampler0, ray + vec2(blur.x, -blur.y)) * 0.15;
+        reflected += texture2D(cogl_sampler0, ray + vec2(-blur.x, blur.y)) * 0.15;
+        float fresnel = mirror_gain * (0.55 + 0.45 * density);
+        reflected *= fresnel * smoothstep(-aa, aa, h) * (1.0 - smoothstep(0.06, 1.02, v));
+        color = reflected + color * (1.0 - reflected.a);
+    }
 
-  vec3 rgb = mix(floorCol, lipCol, onLip);
-
-  float seam = smoothstep(0.02, 0.0, abs(uv.y - lipTop)) * (onFloor + onLip);
-  rgb = mix(rgb, vec3(edge_r, edge_g, edge_b), seam * edge_a * 0.55);
-
-  float backEdge = smoothstep(0.025, 0.0, abs(uv.y - yBack)) * onFloor;
-  rgb = mix(rgb, vec3(edge_r, edge_g, edge_b), backEdge * edge_a * 0.4);
-
-  float alpha = opacity * mask;
-  alpha *= mix(0.88, 1.0, onLip);
-  cogl_color_out = vec4(rgb, alpha) * cogl_color_in;
+    // A polished sloping edge, a fine white arris and a darker cut face.
+    float glint = 1.0 - smoothstep(0.0, 1.1, abs(edge - 1.15));
+    color = mix(color, vec4(0.04, 0.06, 0.09, 1.0), 0.28 * (1.0 - smoothstep(0.0, 0.9, edge)));
+    color = mix(color, vec4(0.93, 0.97, 1.0, 1.0), glint * edge_gain);
+    float cut = clamp((p.y - front_y) / lip_height, 0.0, 1.0);
+    // Keep the cut face shaded at zero, but drive both polished edges
+    // with the same highlight control as the sides and rear.
+    vec3 lip = lip_color * (1.0 - 0.62 * cut);
+    lip += edge_gain * (lip_color * 0.35 * (1.0 - cut) + vec3(0.38 * smoothstep(0.58, 0.96, cut)));
+    color = mix(color, vec4(lip, 1.0), face);
+    float seam = 1.0 - smoothstep(0.22, 1.15, abs(p.y - front_y + 0.45));
+    color = mix(color, vec4(0.94, 0.98, 1.0, 1.0), seam * edge_gain);
+    cogl_color_out = color * mask * cogl_color_in;
 }
 `;
 
-/**
- * @returns {{effect: Clutter.ShaderEffect|null, failed: boolean, applyParams: Function}}
- */
+const ShelfShader = GObject.registerClass({
+    GTypeName: 'GnomeXShelfShader',
+}, class ShelfShader extends Clutter.ShaderEffect {
+    vfunc_get_static_snippet() {
+        const snippet = Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT, DECLARATIONS, null);
+        snippet.set_replace(FRAGMENT);
+        return snippet;
+    }
+
+    vfunc_paint_target(node, context) {
+        // This runs even when Clutter reuses the cached upright icon texture.
+        const pipeline = this.get_pipeline();
+        const sample = this.region?.sample(context);
+        if (sample)
+            pipeline.set_layer_texture(1, sample.texture);
+        else
+            pipeline.set_layer_null_texture(1);
+        if (this._pipeline !== pipeline) {
+            this._pipeline = pipeline;
+            pipeline.set_layer_wrap_mode(1, Cogl.PipelineWrapMode.CLAMP_TO_EDGE);
+            pipeline.set_layer_filters(1, Cogl.PipelineFilter.LINEAR, Cogl.PipelineFilter.LINEAR);
+            this._location = pipeline.get_uniform_location('screen_rect');
+        }
+        pipeline.set_uniform_float(this._location, 4, 1, sample?.uv ?? [0, 0, 0, 0]);
+        super.vfunc_paint_target(node, context);
+    }
+});
+
 export function createShelfGlassEffect() {
-    let failed = false;
-    let effect = null;
-    try {
-        const snippet = Cogl.Snippet.new(
-            Cogl.SnippetHook.FRAGMENT, SHELF_DECL, null);
-        snippet.set_replace(SHELF_BODY);
-        effect = Clutter.ShaderEffect.new_with_snippet(snippet);
-    } catch (e) {
-        failed = true;
-        effect = null;
-        console.error('GnomeX Dock: shelf glass shader failed to build', e);
-    }
-
-    function setFloat(name, value) {
-        if (!effect || failed)
+    const effect = new ShelfShader();
+    const uniforms = new Map();
+    function set(name, value) {
+        if (uniforms.get(name) === value)
             return;
-        const v = Number(value);
-        if (!Number.isFinite(v))
-            return;
-        try {
-            effect.set_uniform_float(name, 1, [v]);
-        } catch {
-            try {
-                effect.set_uniform_value(name, v);
-            } catch {
-                // uniform missing on this build
-            }
-        }
+        if (typeof value === 'string')
+            effect.set_uniform_float(name, 3, rgb(value).map(c => c / 255));
+        else
+            effect.set_uniform_float(name, 1, [value]);
+        uniforms.set(name, value);
     }
-
-    /**
-     * @param {ReturnType<typeof shelfParams>} params
-     * @param {{width:number,height:number}} size
-     * @param {{iconBottomFrac?: number, lipFrac?: number, insetBack?: number}} [layout]
-     */
-    function applyParams(params, size, layout = {}) {
-        if (!effect || failed)
-            return;
-        const w = Math.max(1, size.width);
-        const h = Math.max(1, size.height);
-        const lipFrac = Number.isFinite(layout.lipFrac)
-            ? layout.lipFrac
-            : Math.min(0.2, Math.max(0.04, 6 / h));
-        const iconBottom = Number.isFinite(layout.iconBottomFrac)
-            ? layout.iconBottomFrac
-            : Math.max(0.15, 1 - lipFrac * 3);
-        // 45° sides: horizontal inset at the back equals floor depth in px.
-        const floorDepthPx = Math.max(1, (1 - lipFrac - iconBottom) * h);
-        const insetBack = Number.isFinite(layout.insetBack)
-            ? layout.insetBack
-            : Math.min(0.45, floorDepthPx / w);
-
-        setFloat('opacity', params.opacity);
-        setFloat('corner_radius', params.cornerRadius);
-        setFloat('width', w);
-        setFloat('height', h);
-        setFloat('tint_r', params.tint[0]);
-        setFloat('tint_g', params.tint[1]);
-        setFloat('tint_b', params.tint[2]);
-        setFloat('tint_strength', params.tintStrength);
-        setFloat('specular', params.specular);
-        setFloat('refraction', params.refraction);
-        setFloat('inset_back', insetBack);
-        setFloat('lip_frac', lipFrac);
-        setFloat('lip_bright', params.lipBright);
-        setFloat('icon_bottom', iconBottom);
-        setFloat('edge_r', params.edge[0]);
-        setFloat('edge_g', params.edge[1]);
-        setFloat('edge_b', params.edge[2]);
-        setFloat('edge_a', params.edge[3]);
-        try {
-            effect.queue_repaint?.();
-        } catch {
-            // ignore
-        }
-    }
-
     return {
         effect,
-        get failed() {
-            return failed || !effect;
+        setMaterial(appearance, metrics) {
+            const {opacity, cornerRadius, rear, front, lipColor, mirror, glint, contact, perspective, softness} = appearance;
+            set('back_y', metrics.back);
+            set('mirror_y', metrics.mirror);
+            set('front_y', metrics.front);
+            set('lip_height', metrics.lip);
+            set('side_inset', metrics.inset);
+            set('end_radius', Math.max(0.5, Math.min(cornerRadius, metrics.lip * 0.55)));
+            set('density', opacity);
+            set('rear_color', rear);
+            set('front_color', front);
+            set('lip_color', lipColor);
+            set('mirror_gain', mirror / 100);
+            set('edge_gain', glint / 100);
+            set('contact_gain', contact / 100);
+            set('perspective_gain', perspective / 100);
+            set('softness', softness);
         },
-        applyParams,
+        setProjection(width, fraction) {
+            set('shelf_width', width);
+            set('screen_fraction', fraction);
+        },
     };
 }

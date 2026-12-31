@@ -21,6 +21,8 @@ import {AppSpread} from './shell/appSpread.js';
 import {captureWindowGeometry} from './dock/windows/windowGeometry.js';
 import {isSteamClient, shouldDockMinimized} from './dock/windows/restorePlan.js';
 import {loadAnimationLibrary} from './animationLibrary.js';
+import {ANIMATION_SETTINGS} from './animationPresets.js';
+import {FOLDER_KEYS} from './folderIcons.js';
 import {stopPowerProfile, watchPowerProfile} from './powerProfile.js';
 import {requestWindowRedraw} from '../engine/adapters/gnomeWindows.js';
 
@@ -87,7 +89,11 @@ export class DockManager {
                 d.positionDock();
         });
         settings.connectAny((_s, key) => {
-            if (key === 'genie-hardware-status')
+            // Each dock already listens for local appearance changes. Don't
+            // rebind hotkeys or rebuild location rows on each editor step.
+            if (ANIMATION_SETTINGS.includes(key) || FOLDER_KEYS.includes(key) ||
+                key === 'genie-hardware-status' || key === 'custom-themes' ||
+                key === 'active-custom-theme' || key === 'theme')
                 return;
             this._onSettingsChanged();
         });

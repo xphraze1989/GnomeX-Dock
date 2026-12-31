@@ -62,9 +62,22 @@
       <choices>
         <choice value="native"/>
         <choice value="stacked"/>
+        <choice value="pile"/>
+        <choice value="rise"/>
+        <choice value="fan"/>
+        <choice value="diamond"/>
       </choices>
       <default>'native'</default>
-      <summary>Preview for pinned app folders</summary>
+      <summary>Fading-stack preview for pinned app folders</summary>
+      <description>Every value is a fading-stack layout. native is the 2 × 2 grid member of that family. Unknown or retired values such as spotlight fall back to native.</description>
+    </key>
+    <key name="custom-folder-icons" type="as">
+      <default>[]</default>
+      <summary>Named folder icon presets</summary>
+    </key>
+    <key name="active-folder-icon" type="s">
+      <default>''</default>
+      <summary>Selected custom folder icon, or empty for the built-in preset</summary>
     </key>
     <key name="folder-open-style" type="s">
       <choices>
@@ -76,6 +89,14 @@
       <default>'native'</default>
       <summary>How pinned app folders open</summary>
     </key>
+    <key name="custom-folder-opens" type="as">
+      <default>[]</default>
+      <summary>Named folder opening presets</summary>
+    </key>
+    <key name="active-folder-open" type="s">
+      <default>''</default>
+      <summary>Selected custom folder opening, or empty for the built-in style</summary>
+    </key>
     <key name="folder-stack-duration" type="i">
       <default>320</default>
       <range min="100" max="1000"/>
@@ -84,7 +105,25 @@
     <key name="folder-cloud-layouts" type="s">
       <default>'{}'</default>
       <summary>Freeform icon offsets for cloud folders</summary>
-      <description>JSON map of folder id to app id to {x,y} offsets from the cloud center, in logical pixels.</description>
+      <description>Per-folder app positions relative to the bottom center of the workspace.</description>
+    </key>
+    <key name="folder-cloud-size" type="i">
+      <default>56</default>
+      <range min="32" max="88"/>
+      <summary>Cloud icon size</summary>
+    </key>
+    <key name="folder-cloud-columns" type="i">
+      <default>5</default>
+      <range min="3" max="8"/>
+      <summary>Cloud desktop columns</summary>
+    </key>
+    <key name="folder-cloud-snap" type="b">
+      <default>false</default>
+      <summary>Snap Cloud icons to the grid</summary>
+    </key>
+    <key name="folder-cloud-labels" type="b">
+      <default>true</default>
+      <summary>Show application names in Cloud</summary>
     </key>
     <key name="folder-open-magnify" type="s">
       <choices>
@@ -93,12 +132,12 @@
       </choices>
       <default>'collapse'</default>
       <summary>Hover zoom while a folder or stack is open</summary>
-      <description>collapse matches macOS: magnification drops when the pointer leaves the dock into the open stack. hold freezes the magnified pose until the folder closes.</description>
+      <description>collapse matches macOS: opening a folder drops magnification to rest and keeps the dock collapsed until the folder closes. hold freezes the magnified pose until the folder closes.</description>
     </key>
     <key name="genie-duration" type="i">
       <default>450</default>
       <range min="150" max="1200"/>
-      <summary>Genie animation duration</summary>
+      <summary>Default window animation duration</summary>
     </key>
     <key name="genie-tiles-x" type="i">
       <default>1</default>
@@ -113,14 +152,19 @@
       <description>Vertical samples of the bend. This is the curve. The CPU mesh and the GPU shader both use this grid.</description>
     </key>
     <key name="genie-minimize" type="s">
-      <default>'classic'</default>
+      <default>'GenieLike'</default>
       <summary>Minimize animation</summary>
-      <description>File in animations/ used while a window minimizes. Applies to the next minimize.</description>
+      <description>Built-in animation or saved copy ID for the next minimize.</description>
     </key>
     <key name="genie-unminimize" type="s">
-      <default>'classic'</default>
-      <summary>Unminimize animation</summary>
-      <description>File in animations/ used while a window restores. Applies to the next restore.</description>
+      <default>'GenieLike'</default>
+      <summary>Restore animation</summary>
+      <description>Built-in animation or saved copy ID for the next restore.</description>
+    </key>
+    <key name="custom-animations" type="as">
+      <default>[]</default>
+      <summary>Named copies of built-in window animations</summary>
+      <description>Versioned JSON records with an ID, name, base and numeric settings.</description>
     </key>
     <key name="genie-renderer" type="s">
       <default>'auto'</default>
@@ -160,12 +204,22 @@
     <key name="theme" enum="org.gnome.shell.extensions.gnomex-dock.Theme">
       <default>'dark-glass'</default>
       <summary>Dock theme</summary>
-      <description>dark-glass, light-glass and solid are drawn by the extension. mavericks-light and mavericks-dark are a glass shelf with icon reflections and own refraction (not Blur my Shell). gnome uses the shell theme's dash background.</description>
+      <description>dark-glass, light-glass and solid are drawn by the extension. mavericks-light and mavericks-dark reflect the desktop above the shelf, icons and live window thumbnails. gnome uses the shell theme's dash background.</description>
+    </key>
+    <key name="custom-themes" type="as">
+      <default>[]</default>
+      <summary>Named copies of the built-in dock themes</summary>
+      <description>Each entry is a versioned JSON object with id, name, base and appearance values.</description>
+    </key>
+    <key name="active-custom-theme" type="s">
+      <default>''</default>
+      <summary>Selected custom theme ID, or empty for the built-in theme</summary>
     </key>
     <key name="opacity" type="d">
       <default>0.72</default>
       <range min="0.2" max="1.0"/>
       <summary>Background opacity</summary>
+      <description>On Mavericks shelves this controls the strength of the glass tint over the reflection.</description>
     </key>
     <key name="corner-radius" type="i">
       <default>18</default>

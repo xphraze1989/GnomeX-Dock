@@ -23,8 +23,8 @@ submitting. Whether `gnomex` is the right UUID namespace is also your call.
 | Untracked sources | Wiggle is an engine slot motion (`dockLayout.startSlotWiggle`); menu-hover and item-menu idle IDs are stored and removed |
 | Removed `Meta.later_add` (Mutter 51) | `global.compositor.get_laters()` in `windowPreviews.js` and `dockManager.js` |
 | Power-profile proxy | Async `new_for_bus` with a cancellable; `stopPowerProfile()` on disable and prefs close |
-| `gschemas.compiled`, extra files | `make pack` (`gnome-extensions pack`, runtime files only) and a whitelisting `make install` |
-| `version` | Removed; `version-name: "1.0"` |
+| `gschemas.compiled`, extra files | `make pack` (`gnome-extensions pack`, runtime files and `CHANGELOG.md`) and a whitelisting `make install` |
+| `version` | Removed; `version-name: "1.3.1"` |
 | `new Function` | Closure evaluator over the parsed tree; guard rule `dynamic_code` with a zero baseline |
 | `gnome-shell --version` spawn | `Config.PACKAGE_VERSION` |
 | Prefs handlers | Collected and disconnected on `close-request` |

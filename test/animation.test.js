@@ -3,11 +3,13 @@ import {describe, it} from 'node:test';
 import assert from 'node:assert/strict';
 
 import {compileAnimation, gpuShaderSource} from '../engine/anim/compile.js';
-import {geniePoint, warpPoint} from '../src/dock/windows/deform.js';
+import {affinePose, animationChoice, animationValues, BASE_ANIMATIONS,
+    compilePreset, readAnimation} from '../src/animationPresets.js';
 
-function load(name) {
-    const source = readFileSync(new URL(`../animations/${name}.anim`, import.meta.url), 'utf8');
-    return compileAnimation(source, name);
+function load(name, values) {
+    const file = BASE_ANIMATIONS[name].file;
+    const source = readFileSync(new URL(`../animations/${file}.anim`, import.meta.url), 'utf8');
+    return compilePreset(source, name, 450, values);
 }
 
 /** Lab v6 Bézier. Dip and approach stay in source pixels. */
@@ -71,43 +73,52 @@ function inputs(px, py, width, height, frame, slot, progress) {
 }
 
 describe('animation files', () => {
-    it('compiles the classic lamp to the same points as the engine formula', () => {
-        const anim = load('classic');
-        assert.equal(anim.name, 'Classic lamp');
-        assert.deepEqual(anim.roles, ['minimize', 'unminimize']);
-        const frame = {x: 0.02, y: 0.01, w: 0.96, h: 0.97};
-        const slot = {x: 40, y: 520, width: 64, height: 40};
-        for (const progress of [0, 0.2, 0.55, 0.8, 1]) {
-            for (let iy = 0; iy <= 4; iy++) {
-                for (let ix = 0; ix <= 4; ix++) {
-                    const px = 800 * ix / 4;
-                    const py = 600 * iy / 4;
-                    const got = anim.evaluate(inputs(px, py, 800, 600, frame, slot, progress));
-                    const want = geniePoint(px, py, 800, 600, frame, slot, progress);
-                    assert.ok(Math.abs(got.x - want.x) < 1e-6, `x ${got.x} ${want.x}`);
-                    assert.ok(Math.abs(got.y - want.y) < 1e-6, `y ${got.y} ${want.y}`);
+    it('uses GenieLike for retired or unavailable choices, without mutating a base', () => {
+        for (const id of ['classic', 'warp', 'gone'])
+            assert.equal(animationChoice(id, []).base, 'GenieLike');
+        const item = {v: 1, id: 'copy', base: 'Arc', name: 'My arc', values: {liftPixels: 250}};
+        assert.deepEqual(animationChoice('copy', [readAnimation(JSON.stringify(item))]), item);
+        assert.equal(readAnimation('invalid'), null);
+        assert.equal(readAnimation(JSON.stringify({...item, base: 'warp'})), null);
+        assert.equal(readAnimation(JSON.stringify({...item, id: 'Glide'})), null);
+        assert.equal(animationValues('Arc', 850).liftPixels, 120);
+        assert.deepEqual(animationValues('Arc', 850, {duration: -1, easing: 9, liftPixels: '0; bad()'}),
+            animationValues('Arc', 850));
+    });
+
+    it('Glide and Arc stay rectangular, respect frame margins and land at the live slot', () => {
+        const frame = {x: 0.05, y: 0.05, w: 0.9, h: 0.9};
+        for (const base of ['Glide', 'Arc']) {
+            const anim = load(base, {easing: 0, liftPixels: 180});
+            assert.equal(anim.affine, true);
+            for (const progress of [0, 0.3, 0.5, 0.9, 0.7, 1]) {
+                const slot = {x: 120 + 30 * progress, y: 650, width: 80, height: 60};
+                const pose = affinePose(anim, 800, 600, frame, slot, progress);
+                assert.ok(Math.abs(pose.sx - pose.sy) < 1e-8);
+                const lift = base === 'Arc' ? 4 * progress * (1 - progress) * 180 : 0;
+                for (const [px, py] of [[40, 30], [760, 570], [400, 300], [80, 221]]) {
+                    const point = anim.evaluate(inputs(px, py, 800, 600, frame, slot, progress));
+                    assert.ok(Math.abs(point.x - (pose.tx + px * pose.sx)) < 1e-6);
+                    assert.ok(Math.abs(point.y - (pose.ty + py * pose.sy)) < 1e-6);
+                    const x = px + (slot.x + (px - 40) / 9 - px) * progress;
+                    const y = py + (slot.y + (py - 30) / 9 - py) * progress - lift;
+                    assert.ok(Math.abs(point.x - x) < 1e-6 && Math.abs(point.y - y) < 1e-6);
                 }
             }
         }
     });
 
-    it('compiles the bezier warp to the same points as the engine formula', () => {
-        const anim = load('warp');
-        assert.equal(anim.name, 'Bezier warp');
-        const frame = {x: 0, y: 0, w: 1, h: 1};
-        const slot = {x: 100, y: 500, width: 80, height: 60};
-        for (const progress of [0, 0.25, 0.55, 1]) {
-            for (let iy = 0; iy <= 4; iy++) {
-                for (let ix = 0; ix <= 2; ix++) {
-                    const px = 800 * ix / 2;
-                    const py = 600 * iy / 4;
-                    const got = anim.evaluate(inputs(px, py, 800, 600, frame, slot, progress));
-                    const want = warpPoint(px, py, 800, 600, frame, slot, progress);
-                    assert.ok(Math.abs(got.x - want.x) < 1e-6, `x ${got.x} ${want.x} p=${progress}`);
-                    assert.ok(Math.abs(got.y - want.y) < 1e-6, `y ${got.y} ${want.y} p=${progress}`);
-                }
-            }
-        }
+    it('custom GenieLike changes the actual CPU and shader formulas without losing endpoints', () => {
+        const original = load('GenieLike');
+        const custom = load('GenieLike', {rowDelay: 0.38, approachHeightPixels: 150, duration: 900});
+        assert.equal(custom.duration, 900);
+        assert.match(custom.glsl, /float rowDelay = 0\.38;/);
+        const at = p => inputs(100, 0, 800, 600, {x: 0, y: 0, w: 1, h: 1},
+            {x: 0, y: 600, width: 80, height: 60}, p);
+        assert.deepEqual(custom.evaluate(at(0)), original.evaluate(at(0)));
+        assert.notDeepEqual(custom.evaluate(at(0.5)), original.evaluate(at(0.5)));
+        assert.deepEqual(custom.evaluate(at(1)), original.evaluate(at(1)));
+        assert.equal(original.duration, 450);
     });
 
     it('compiles GenieLike to the lab v6 Bézier', () => {
@@ -148,14 +159,13 @@ describe('animation files', () => {
     });
 
     it('puts both formulas in one generated fragment shader', () => {
-        const classic = load('classic');
-        const warp = load('warp');
-        const shader = gpuShaderSource(classic, warp);
+        const shader = gpuShaderSource(load('GenieLike'), load('Glide'));
         assert.match(shader.decl, /genie_which/);
         assert.match(shader.decl, /anim_at/);
         assert.match(shader.replace, /cogl_texel/);
         assert.match(shader.replace, /texture2D/);
-        assert.match(shader.decl, /sin\(\(wrow \* pi\)\)/);
+        assert.match(shader.decl, /float rowDelay/);
+        assert.match(shader.decl, /float easing/);
         assert.match(shader.decl, /smootherstep/);
         assert.equal(shader.pre, undefined);
     });

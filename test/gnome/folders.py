@@ -8,7 +8,11 @@ import tempfile
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--blur', action='store_true')
-parser.add_argument('--transfers', action='store_true', help='Exercise app transfers across stack and dock boundaries')
+parser.add_argument('--output', type=Path, help='keep Cloud screenshots')
+scenario = parser.add_mutually_exclusive_group()
+scenario.add_argument('--cloud', action='store_true', help='Exercise pinned folder previews and Cloud desktop')
+scenario.add_argument('--transfers', action='store_true', help='Exercise app transfers across stack and dock boundaries')
+scenario.add_argument('--group', action='store_true', help='Group two magnified dock pins and click the new folder')
 args = parser.parse_args()
 
 with tempfile.TemporaryDirectory(prefix='gnomex-folders-') as home:
@@ -24,9 +28,16 @@ with tempfile.TemporaryDirectory(prefix='gnomex-folders-') as home:
     apps.mkdir(parents=True)
     for n in range(18):
         category = 'X-GnomeXTest' if n < 3 else 'X-GnomeXOverflow'
+        name = f'Folder Test {n}'
+        icon = 'utilities-terminal'
+        if args.cloud:
+            names = ['Nautilus', 'Calendar', 'Weather', 'Calculator', 'Maps', 'TextEditor',
+                     'Software', 'Settings', 'SystemMonitor', 'Contacts', 'clocks', 'Snapshot']
+            icon = 'org.gnome.' + names[n % len(names)]
+            name = 'Text Editor' if n == 5 else names[n % len(names)]
         (apps / f'folder-test-{n}.desktop').write_text(
-            f'[Desktop Entry]\nName=Folder Test {n}\nType=Application\n'
-            f'Exec=/usr/bin/true\nIcon=utilities-terminal\nCategories={category};\n')
+            f'[Desktop Entry]\nName={name}\nType=Application\n'
+            f'Exec=/usr/bin/true\nIcon={icon}\nCategories={category};\n')
     target = Path(env['XDG_DATA_HOME']) / 'gnome-shell/extensions' / uuid
     subprocess.run(['make', '-s', 'install', f'EXTDIR={target}'], env=env, check=True)
     (target / 'extension.js').rename(target / 'dock.js')
@@ -34,6 +45,12 @@ with tempfile.TemporaryDirectory(prefix='gnomex-folders-') as home:
     enabled = [uuid]
     if args.transfers:
         env['GNOMEX_TEST_TRANSFERS'] = '1'
+    if args.group:
+        env['GNOMEX_TEST_GROUP'] = '1'
+    if args.cloud:
+        output = args.output.resolve() if args.output else Path(home)
+        output.mkdir(exist_ok=True, parents=True)
+        env['GNOMEX_TEST_CLOUD'] = str(output)
     for key, value in [('max-zoom', '3.0'), ('icon-size', '51')]:
         subprocess.run(['gsettings', '--schemadir', target / 'schemas', 'set',
                         'org.gnome.shell.extensions.gnomex-dock', key, value], env=env, check=True)
@@ -55,7 +72,7 @@ with tempfile.TemporaryDirectory(prefix='gnomex-folders-') as home:
                           '--virtual-monitor', '1280x800'], env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if (run.returncode or 'GNOMEX FOLDERS PASS' not in run.stdout or
-            any(error in run.stdout for error in ('GNOMEX FOLDERS FAIL', 'Gjs-CRITICAL',
+            any(error in run.stdout for error in ('GNOMEX FOLDERS FAIL', 'GnomeX Dock: frame failed', 'Gjs-CRITICAL',
                                                    'JS ERROR', 'GLib-GObject-CRITICAL'))):
         print(run.stdout)
         raise SystemExit(1)

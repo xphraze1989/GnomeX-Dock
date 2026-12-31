@@ -163,23 +163,4 @@ export class PreferenceControls {
         return row;
     }
 
-    animRow(group, key, title, anims, _) {
-        const list = anims.length ? anims : [{id: 'classic', name: _('Classic lamp')}];
-        const ids = list.map(anim => anim.id);
-        const row = new Adw.ComboRow({
-            title,
-            model: new Gtk.StringList({strings: list.map(anim => anim.name)}),
-        });
-        group.add(row);
-        const sync = () => {
-            const index = ids.indexOf(this.settings.get_string(key));
-            row.selected = Math.max(0, index);
-        };
-        sync();
-        row.connect('notify::selected', () => {
-            this.settings.set_string(key, ids[row.selected] ?? ids[0]);
-        });
-        this.onChanged(key, sync);
-        return row;
-    }
 }

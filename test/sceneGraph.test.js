@@ -17,14 +17,7 @@ import {createDockLayout} from '../src/dock/layout/dockLayout.js';
 import {IconSlot, createContent} from '../src/dock/layout/slot.js';
 import {slotPresentation} from '../src/dock/layout/present.js';
 import {
-    lampVertex,
-    genieMeshVertex,
-    geniePoint,
-    genieUnproject,
-    genieBounds,
     genieUsesGpu,
-    warpPoint,
-    warpUnproject,
     frameAffine,
     interpolatedAffine,
 } from '../src/dock/windows/deform.js';
@@ -308,7 +301,7 @@ describe('stage rebase', () => {
     });
 });
 
-describe('genie progress and lamp', () => {
+describe('window flight progress and thumbnail mapping', () => {
     it('reverses without jumping and follows a moving slot', () => {
         const scene = createScene();
         const progress = scene.createScalar({
@@ -331,125 +324,19 @@ describe('genie progress and lamp', () => {
 
         const slot = {x: 400, y: 700, width: 48, height: 48};
         const frame = {x: 0, y: 0, w: 1, h: 1};
-        const atRest = lampVertex({
-            width: 200, height: 100, tx: 0, ty: 1,
-            frame, slot, progress: 0,
-        });
-        assert.equal(atRest.x, 0);
-        assert.equal(atRest.y, 100);
-        const arrived = lampVertex({
-            width: 200, height: 100, tx: 1, ty: 1,
-            frame, slot, progress: 1,
-        });
-        assert.ok(Math.abs(arrived.x - (slot.x + slot.width)) < 1e-6);
-        assert.ok(Math.abs(arrived.y - (slot.y + slot.height)) < 1e-6);
         const moved = {...slot, x: slot.x + 30};
-        const before = lampVertex({
-            width: 200, height: 100, tx: 0.5, ty: 0.5,
-            frame, slot, progress: 0.7,
-        });
-        const after = lampVertex({
-            width: 200, height: 100, tx: 0.5, ty: 0.5,
-            frame, slot: moved, progress: 0.7,
-        });
-        assert.ok(Math.abs(after.x - before.x) > 1);
+        const before = interpolatedAffine(frameAffine(frame, slot, 200, 100), 0.7);
+        const after = interpolatedAffine(frameAffine(frame, moved, 200, 100), 0.7);
+        assert.ok(Math.abs(after.tx - before.tx - 21) < 1e-6);
 
         const pose = frameAffine(frame, slot, 800, 600);
         assert.ok(Math.abs((pose.tx + 800 * pose.sx) - (slot.x + slot.width)) < 1e-6);
         assert.ok(Math.abs((pose.ty + 600 * pose.sy) - (slot.y + slot.height)) < 1e-6);
         assert.deepEqual(interpolatedAffine(pose, 0), {sx: 1, sy: 1, tx: 0, ty: 0});
 
-        const started = genieMeshVertex({
-            tx: 1, ty: 1, textureW: 1606, textureH: 1206,
-            actorW: 800, actorH: 600, frame, slot, progress: 0,
-        });
-        assert.ok(Math.abs(started.x - 1606) < 1e-6);
-        assert.ok(Math.abs(started.y - 1206) < 1e-6);
-        const finished = genieMeshVertex({
-            tx: 1, ty: 1, textureW: 1606, textureH: 1206,
-            actorW: 800, actorH: 600, frame, slot, progress: 1,
-        });
-        assert.ok(Math.abs(finished.x - 1606) < 1e-6, `end bend ${finished.x}`);
-        assert.ok(Math.abs(finished.y - 1206) < 1e-6);
-        const top = genieMeshVertex({
-            tx: 0.5, ty: 0, textureW: 800, textureH: 600,
-            actorW: 800, actorH: 600, frame, slot, progress: 0.7,
-        });
-        const bottom = genieMeshVertex({
-            tx: 0.5, ty: 1, textureW: 800, textureH: 600,
-            actorW: 800, actorH: 600, frame, slot, progress: 0.7,
-        });
-        assert.notEqual(top.y, bottom.y);
         assert.equal(genieUsesGpu('gpu', 51), true);
         assert.equal(genieUsesGpu('cpu', 51), false);
         assert.equal(genieUsesGpu('auto', 51), true);
-
-        const bentFrame = {x: 0.02, y: 0.01, w: 0.96, h: 0.97};
-        const bentSlot = {x: 40, y: 520, width: 64, height: 40};
-        for (const progress of [0, 0.15, 0.45, 0.7, 0.92, 1]) {
-            let prevY = -Infinity;
-            for (let iy = 0; iy <= 16; iy++) {
-                const py = 600 * iy / 16;
-                const y = geniePoint(0, py, 800, 600, bentFrame, bentSlot, progress).y;
-                assert.ok(y >= prevY - 1e-4, `gy folded at p=${progress} py=${py}`);
-                prevY = y;
-            }
-            for (let iy = 0; iy <= 6; iy++) {
-                for (let ix = 0; ix <= 4; ix++) {
-                    const px = 800 * ix / 4;
-                    const py = 600 * iy / 6;
-                    const g = geniePoint(px, py, 800, 600, bentFrame, bentSlot, progress);
-                    const back = genieUnproject(g.x, g.y, 800, 600, bentFrame, bentSlot, progress);
-                    assert.ok(back, `missing inverse at ${px},${py} p=${progress}`);
-                    assert.ok(Math.abs(back.x - px) < 0.05, `px ${back.x} vs ${px} p=${progress}`);
-                    assert.ok(Math.abs(back.y - py) < 0.05, `py ${back.y} vs ${py} p=${progress}`);
-                }
-            }
-        }
-        const outside = genieUnproject(-40, -40, 800, 600, bentFrame, bentSlot, 0.4);
-        assert.equal(outside, null);
-        const bent = geniePoint(400, 300, 800, 600, bentFrame, bentSlot, 0.5);
-        const bounds = genieBounds(800, 600, bentFrame, bentSlot, 0.5);
-        assert.ok(bent.x >= bounds.x && bent.x <= bounds.x + bounds.w);
-        assert.ok(bent.y >= bounds.y && bent.y <= bounds.y + bounds.h);
-
-        const warpFrame = {x: 0, y: 0, w: 1, h: 1};
-        const warpSlot = {x: 100, y: 500, width: 80, height: 60};
-        for (const [px, py] of [[0, 0], [800, 600], [400, 300], [10, 590]]) {
-            const parked = warpPoint(px, py, 800, 600, warpFrame, warpSlot, 0);
-            assert.ok(Math.abs(parked.x - px) < 1e-6, `warp start x ${parked.x}`);
-            assert.ok(Math.abs(parked.y - py) < 1e-6, `warp start y ${parked.y}`);
-        }
-        const landed = warpPoint(800, 600, 800, 600, warpFrame, warpSlot, 1);
-        assert.ok(Math.abs(landed.x - 180) < 1e-4);
-        assert.ok(Math.abs(landed.y - 560) < 1e-4);
-        const poseEnd = frameAffine(warpFrame, warpSlot, 800, 600);
-        assert.ok(Math.abs(landed.x - (poseEnd.tx + 800 * poseEnd.sx)) < 1e-4);
-        assert.ok(Math.abs(landed.y - (poseEnd.ty + 600 * poseEnd.sy)) < 1e-4);
-        for (const progress of [0, 0.2, 0.45, 0.7, 1]) {
-            let prevY = -Infinity;
-            for (let iy = 0; iy <= 12; iy++) {
-                const py = 600 * iy / 12;
-                const y = warpPoint(400, py, 800, 600, warpFrame, warpSlot, progress).y;
-                assert.ok(y >= prevY - 1e-3, `warp gy folded at p=${progress} py=${py}`);
-                prevY = y;
-            }
-            for (let iy = 0; iy <= 4; iy++) {
-                for (let ix = 0; ix <= 4; ix++) {
-                    const px = 800 * ix / 4;
-                    const py = 600 * iy / 4;
-                    const g = warpPoint(px, py, 800, 600, warpFrame, warpSlot, progress);
-                    const back = warpUnproject(g.x, g.y, 800, 600, warpFrame, warpSlot, progress);
-                    assert.ok(back, `warp inverse missing ${px},${py} p=${progress}`);
-                    assert.ok(Math.abs(back.x - px) < 0.2, `warp px ${back.x} vs ${px}`);
-                    assert.ok(Math.abs(back.y - py) < 0.2, `warp py ${back.y} vs ${py}`);
-                }
-            }
-        }
-        const early = warpPoint(400, 600, 800, 600, warpFrame, warpSlot, 0.25);
-        const xDone = (early.x - 400) / (180 - 400);
-        const yDone = (early.y - 600) / (560 - 600);
-        assert.ok(xDone > yDone, `warp should lead sideways, x ${xDone} y ${yDone}`);
 
         const fractions = frameInBuffer(
             {x: 10, y: 20, width: 200, height: 100},

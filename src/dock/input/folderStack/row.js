@@ -59,6 +59,7 @@ export class StackRow {
             const glyph = this.object.content;
             applyActorBox(glyph, this.object.presented.get());
             applyOpacity(glyph, this.receiving ? 0 : alpha);
+            glyph.reactive = false;
             this._style(glyph);
         }
         applyActorBox(this.button, box);

@@ -5,5 +5,5 @@
   "shell-version": ["51"],
   "settings-schema": "org.gnome.shell.extensions.gnomex-dock",
   "gettext-domain": "gnomex-dock",
-  "version-name": "1.0"
+  "version-name": "1.3.1"
 }

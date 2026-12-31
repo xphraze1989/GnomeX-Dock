@@ -1,6 +1,11 @@
 import Adw from 'gi://Adw';
 
 import {Branch, PreferenceControls} from './controls.js';
+import {buildThemeLibrary} from './appearance.js';
+import {buildAnimationLibrary} from './animations.js';
+import {buildFoldersPage} from './folders.js';
+import {installSidebar} from './sidebar.js';
+import {readChangelog} from './changelog.js';
 
 function hardwareLine(mode, major, _) {
     if (mode === 'cpu')
@@ -38,22 +43,6 @@ const INTELLIHIDE_MODES = [
     ['ALWAYS_ON_TOP', 'Always on top / fullscreen'],
 ];
 
-const THEMES = [
-    ['dark-glass', 'Dark glass'],
-    ['light-glass', 'Light glass'],
-    ['solid', 'Solid'],
-    ['mavericks-light', 'Mavericks light'],
-    ['mavericks-dark', 'Mavericks dark'],
-    ['gnome', 'GNOME'],
-];
-
-const RUNNING_INDICATORS = [
-    ['dot', 'Dot'],
-    ['dots', 'Dots'],
-    ['line', 'Line'],
-    ['none', 'None'],
-];
-
 const RENDERERS = [
     ['auto', 'Automatic (GPU)'],
     ['gpu', 'GPU shader'],
@@ -80,26 +69,28 @@ function buildGeneralPage(window, settings, controls, _) {
     controls.switchRow(dock, 'scroll-to-focused-application', _('Scroll to focused app'));
 }
 
-function buildAppearancePage(window, settings, controls, _, N_) {
+function buildAppearancePage(window, settings, controls, _) {
     const p = page(window, _('Appearance'), 'preferences-desktop-appearance-symbolic', 'appearance');
-    const dock = controls.group(p, _('Dock'));
-    controls.spinRow(dock, 'icon-size', _('Icon size'), 24, 96, 1);
-    controls.spinRow(dock, 'icon-spacing', _('Icon spacing'), 0, 32, 1);
-    controls.comboRow(dock, 'theme', _('Theme'), THEMES.map(([k, v]) => [k, N_(v)]), _);
-    const radius = controls.spinRow(dock, 'corner-radius', _('Corner radius'), 0, 40, 1);
-    const opacity = controls.doubleRow(dock, 'opacity', _('Background opacity'), 0.2, 1.0, 0.01);
-    const useOwnBackground = () => {
-        const gnome = settings.get_string('theme') === 'gnome';
-        radius.sensitive = !gnome;
-        opacity.sensitive = !gnome;
-    };
-    controls.watch(['theme'], useOwnBackground);
+    buildThemeLibrary(window, p, settings, controls, _);
 
     const badges = controls.group(p, _('Badges'));
     controls.switchRow(badges, 'show-icons-emblems', _('Show Unity emblems'));
     controls.switchRow(badges, 'show-icons-notifications-counter', _('Show notification counters'));
     controls.switchRow(badges, 'application-counter-overrides-notifications',
         _('App counter overrides notifications'));
+
+    const icons = controls.group(p, _('Icons'));
+    controls.spinRow(icons, 'icon-size', _('Icon size (px)'), 24, 96, 1);
+    controls.spinRow(icons, 'icon-spacing', _('Icon spacing (px)'), 0, 32, 1);
+    controls.comboRow(icons, 'running-indicator', _('Running indicator'), [
+        ['dot', _('Dot')], ['dots', _('Dots')], ['line', _('Line')], ['none', _('None')],
+    ], _);
+
+    const mag = controls.group(p, _('Hover zoom'),
+        _('Scale follows the pointer instantly. Only entering and leaving the dock is eased.'));
+    controls.doubleRow(mag, 'max-zoom', _('Maximum zoom'), 1.0, 3.0, 0.05);
+    controls.spinRow(mag, 'effect-width', _('Effect width'), 80, 560, 10);
+    controls.doubleRow(mag, 'envelope-omega', _('Enter / leave speed'), 4.0, 40.0, 0.5);
 }
 
 function buildDockBehaviorPage(window, settings, controls, _, N_) {
@@ -139,78 +130,28 @@ function buildDockBehaviorPage(window, settings, controls, _, N_) {
 }
 
 function buildAnimationsPage(window, settings, controls, extension, deps) {
-    const {_, loadAnimationLibrary, animationsForRole} = deps;
+    const {_} = deps;
     const p = page(window, _('Animations'), 'preferences-desktop-display-symbolic', 'animations');
-    const mag = controls.group(p, _('Hover zoom'),
-        _('Scale follows the pointer instantly. Only entering and leaving the dock is eased.'));
-    controls.doubleRow(mag, 'max-zoom', _('Maximum zoom'), 1.0, 3.0, 0.05);
-    controls.spinRow(mag, 'effect-width', _('Effect width'), 80, 560, 10);
-    controls.doubleRow(mag, 'envelope-omega', _('Enter / leave speed'), 4.0, 40.0, 0.5);
-
+    buildAnimationLibrary(window, p, settings, controls, extension, _);
     const autohide = controls.group(p, _('Autohide timing'));
     controls.doubleRow(autohide, 'animation-time', _('Animation time (s)'), 0.05, 1.0, 0.05);
     controls.doubleRow(autohide, 'show-delay', _('Show delay (s)'), 0, 1.0, 0.05);
     controls.doubleRow(autohide, 'hide-delay', _('Hide delay (s)'), 0, 1.0, 0.05);
 
-    const genie = controls.group(p, _('Magic lamp'),
-        _('The window shrinks into its dock slot as one object.'));
-    controls.spinRow(genie, 'genie-duration', _('Duration (ms)'), 150, 1200, 10);
-    const root = extension.dir?.get_path?.() ?? extension.path;
-    if (root)
-        loadAnimationLibrary(root);
-    controls.animRow(genie, 'genie-minimize', _('Minimize'), animationsForRole('minimize'), _);
-    controls.animRow(genie, 'genie-unminimize', _('Unminimize'), animationsForRole('unminimize'), _);
 }
 
-function buildApplicationsPage(window, settings, controls, _, N_) {
+function buildApplicationsPage(window, controls, _) {
     const p = page(window, _('Applications'), 'application-x-executable-symbolic', 'applications');
     const icons = controls.group(p, _('Icons'));
     controls.switchRow(icons, 'show-favorites', _('Show favorites'));
     controls.switchRow(icons, 'show-running', _('Show running apps'));
-    controls.comboRow(icons, 'running-indicator', _('Running indicator'),
-        RUNNING_INDICATORS.map(([k, v]) => [k, N_(v)]), _);
     controls.switchRow(icons, 'show-show-apps-button', _('Show Applications button'));
     controls.switchRow(icons, 'show-apps-at-top', _('Applications button at start'));
 
-    const folders = controls.group(p, _('Pinned app folders'),
-        _('Choose how folders from the app drawer look in the dock and how they open.'));
-    controls.comboRow(folders, 'folder-preview', _('Folder icon'), [
-        ['native', N_('GNOME 2×2 grid')],
-        ['stacked', N_('Fading stack')],
-    ], _);
-    controls.comboRow(folders, 'folder-open-style', _('Open as'), [
-        ['native', N_('GNOME folder')],
-        ['straight', N_('Straight stack')],
-        ['curved', N_('Curved stack')],
-        ['cloud', N_('Cloud')],
-    ], _);
-    const duration = controls.spinRow(folders, 'folder-stack-duration',
-        _('Open animation (ms)'), 100, 1000, 10);
-    const magnify = controls.comboRow(folders, 'folder-open-magnify', _('Hover zoom while open'), [
-        ['collapse', N_('Collapse like macOS')],
-        ['hold', N_('Keep magnified')],
-    ], _);
-    const refresh = () => {
-        const style = settings.get_string('folder-open-style');
-        const nonNative = style !== 'native';
-        duration.sensitive = nonNative;
-        magnify.sensitive = nonNative;
-        duration.subtitle = style === 'cloud'
-            ? _('Icons fan into a freeform cloud. Drag to rearrange; the cloud grows with them.')
-            : nonNative
-                ? _('Icons unfold with app names on the right. Scroll to see more apps.')
-                : _('GNOME controls the native folder animation.');
-        magnify.subtitle = nonNative
-            ? (settings.get_string('folder-open-magnify') === 'hold'
-                ? _('Freeze the zoomed dock until the folder closes.')
-                : _('Zoom drops when the pointer leaves the dock into the open folder, as on macOS.'))
-            : _('Only applies to GnomeX stack and cloud opens.');
-    };
-    controls.watch(['folder-open-style', 'folder-open-magnify'], refresh);
 }
 
 function buildWidgetsPage(window, settings, controls, _) {
-    const p = page(window, _('Widgets'), 'folder-symbolic', 'widgets');
+    const p = page(window, _('Widgets'), 'drive-harddisk-symbolic', 'widgets');
     const group = controls.group(p, _('Places'));
     controls.switchRow(group, 'show-trash', _('Show trash'));
     controls.switchRow(group, 'show-mounts', _('Show mounts'));
@@ -287,7 +228,7 @@ function buildPerformancePage(window, settings, controls, deps) {
 }
 
 function buildAdvancedPage(window, settings, controls, _) {
-    const p = page(window, _('Advanced'), 'utilities-system-monitor-symbolic', 'advanced');
+    const p = page(window, _('Advanced'), 'utilities-terminal-symbolic', 'advanced');
     const group = controls.group(p, _('Debug'),
         _('These tools stay off unless debug mode is on.'));
     controls.switchRow(group, 'debug-mode', _('Debug mode'),
@@ -305,6 +246,29 @@ function buildAdvancedPage(window, settings, controls, _) {
     controls.watch(['debug-mode'], gate);
 }
 
+function showReleaseNotes(window, notes, version, _) {
+    const page = new Adw.PreferencesPage();
+    const group = new Adw.PreferencesGroup();
+    for (const section of notes) {
+        const expander = new Adw.ExpanderRow({
+            title: section.version,
+            expanded: section.version === version,
+        });
+        for (const item of section.items) {
+            expander.add_row(new Adw.ActionRow({
+                title: item,
+                title_lines: 0,
+            }));
+        }
+        group.add(expander);
+    }
+    page.add(group);
+    window.push_subpage(new Adw.NavigationPage({
+        title: _('Release notes'),
+        child: page,
+    }));
+}
+
 function buildAboutPage(window, controls, extension, deps) {
     const {_, fluidityName} = deps;
     const p = page(window, _('About'), 'help-about-symbolic', 'about');
@@ -315,6 +279,13 @@ function buildAboutPage(window, controls, extension, deps) {
     const shells = meta['shell-version'];
     if (Array.isArray(shells) && shells.length)
         controls.infoRow(app, _('GNOME Shell'), shells.join(', '));
+
+    const notes = readChangelog(extension.dir);
+    if (notes.length) {
+        const open = new Adw.ButtonRow({title: _('Release notes')});
+        open.connect('activated', () => showReleaseNotes(window, notes, meta['version-name'] ?? '', _));
+        app.add(open);
+    }
 
     controls.group(p, fluidityName,
         _('The scene, motion and actor framework GnomeX Dock is built on. It moves values over time and writes them to the screen. The dock decides what a dock does.'));
@@ -341,15 +312,17 @@ export function buildPreferences(window, settings, deps) {
     const controls = new PreferenceControls(settings);
 
     buildGeneralPage(window, settings, controls, _);
-    buildAppearancePage(window, settings, controls, _, N_);
+    buildAppearancePage(window, settings, controls, _);
     buildDockBehaviorPage(window, settings, controls, _, N_);
     buildAnimationsPage(window, settings, controls, extension, deps);
-    buildApplicationsPage(window, settings, controls, _, N_);
+    buildFoldersPage(window, settings, controls, _, N_);
+    buildApplicationsPage(window, controls, _);
     buildWidgetsPage(window, settings, controls, _);
     buildGesturesPage(window, settings, controls, _, N_);
     buildPerformancePage(window, settings, controls, deps);
     buildAdvancedPage(window, settings, controls, _);
     buildAboutPage(window, controls, extension, deps);
+    installSidebar(window, extension.metadata.name);
 
     window.connect('close-request', () => {
         controls.dispose();

@@ -130,8 +130,8 @@ export class LauncherFolders {
     _hostDialog(dialog, actor, dock) {
         releaseNameListenerOnDestroy(dialog);
         // The stock overviewGroup is unmapped on the desktop. Keep GNOME's
-        // modal grab and zoom; its source width/height must include magnification.
-        // The hit actor is already allocated at the live world rect by applyScene.
+        // modal grab and zoom. The hit actor is the live slot; collapse
+        // returns that slot to rest while the dialog is open.
         dialog._source = actor._hit;
         for (const constraint of dialog.get_constraints()) {
             if (constraint instanceof Layout.MonitorConstraint)

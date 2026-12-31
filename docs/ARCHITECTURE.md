@@ -66,15 +66,55 @@ A child rectangle is derived from its parent's presentation. Sliding the dock ad
 3. Derived slot rectangles update from that step.
 4. Adapters write the dock allocation, slide, background stretch, slot scale, and corner icon.
 
-When nothing is hovered, held, or integrating, the clock stops. `needsFrame` is false and `step` does no work.
+Motion events on the hit actors and capture band request one pointer sample on
+the next frame. When motion settles and nothing is held, the clock stops even
+if the pointer stays over a magnified icon.
+
+## Dock themes
+
+`src/appearance.js` supplies the six read-only bases and validates custom
+values for GTK and Shell. Existing scalar preferences seed the originals.
+`prefs/appearance.js` writes named copies as individual versioned JSON
+records in `custom-themes`. The `theme` enum selects a base; a matching
+`active-custom-theme` ID overrides its values in `Settings.snapshot()`.
+Missing, malformed or mismatched copies fall back to the base. GTK's
+preview is illustrative; Shell renders the applied settings live.
+
+`src/dock/theme.js` maps each theme to one background renderer per dock:
+GNOME, CSS or Mavericks. The background stays a direct child of the dock.
+Changing renderer releases the outgoing styles, shader or native dash blur
+before applying the new one. Switching variants reuses the renderer.
+
+Only GNOME advertises the `dash` name and `_background` to Blur my Shell.
+Discovery alone does not remove existing surfaces in version 81, so the
+controller cancels this dock's pending watch and asks its matching surface
+to release itself. Returning to GNOME queues discovery after allocation.
+No other dock or global blur preference is changed.
+
+`layout/strip.js` defines the shelf cross-section in stage units. The row
+magnifies about the same optical baseline that `theme/shelfGlassEffect.js`
+uses for reflection. `theme/mavericksShelf.js` supplies `windowLayer` and
+`iconBox` as the first shader texture, undoing the background stretch. The
+second texture comes from `PaintedRegion`, a GPU copy of the stage strip
+above the shelf just before the glass is drawn. It includes Shell's moving
+workspace groups, Overview and Show Apps, which are not children of the
+normal window group. The shader varies its sampled fraction with Shell 51's
+`controls._stateAdjustment.value` (desktop 0, Overview 1, apps 2). This
+keeps the rear edge stationary through reversals without allocating a new
+texture at every gesture step.
+The adapter requests joint damage when a window moves across the strip or
+only part of the source was repainted. There is no polling, CPU pixel
+readback, second rendering of the desktop, or additional frame clock.
 
 Magnification changes slot rectangles. Main and corner containers copy those rectangles. A window that has settled with `settle.mode: 'rigid'` stays rigid while the pointer moves.
 
 ## Window flight
 
-Genie progress is a linear scalar on the same clock (`1000 / genieDuration` units per second). Reversing the target continues from the current value. The lamp mesh is `lampVertex` in `src/dock/windows/deform.js`. `WindowProxy` reads the thumbnail rectangle from the live slot each sync. A missing slot does not invent a dock position; the vertex stays on the window box.
+`prefs/presetLibrary.js` manages read-only bases and named copies for both Appearance and Animations. `src/animationPresets.js` defines window animation parameters and validates saved numeric overrides. `src/animationLibrary.js` loads the packaged `.anim` sources. GTK previews and Shell use the same compiled evaluator; custom records cannot supply formula text.
 
-The clone is still a `Clutter.Clone` of `Meta.WindowActor`. It shows whatever the compositor last submitted. It does not make a minimized Wayland client keep drawing. That limit stays in the window adapter. `animations/*.anim` is the formula for a bend. The CPU mesh evaluates it on the sample grid. The GPU shader runs that same formula once per pixel of a single rectangle. `genie-renderer` chooses which runs. `auto` uses the GPU shader.
+`DockedWindowManager` selects the minimize or restore preset when departing a settled endpoint. A linear scene scalar advances at `1000 / durationMs` units per second. An interruption reverses the same scalar and formula, even if the opposite direction has a different preset. `WindowProxy` reads the live slot on each sync. Glide and Arc evaluate two corners of `Glide.anim` and apply a uniform scale and translation directly. GenieLike uses the CPU mesh or GPU fragment shader (`auto` prefers GPU).
+
+The same `Clutter.Clone` of the `Meta.WindowActor` stays alive for the whole round trip. It shows whatever the compositor last submitted; it cannot force a minimized Wayland client to keep drawing.
 
 `DockManager` identifies normal, taskbar-visible Steam client windows on
 XWayland by WM class, not title. Only for these sources, `DockedWindowManager`
@@ -86,14 +126,21 @@ static until restore. Focus requests a compositor redraw, not a client restart.
 ## Pinned app folder presentations
 
 `DockInput` reads the native `FolderView` in display order. Preview and opening
-style are independent. The default is GNOME's grid and dialog. `FolderPreview`
-can layer up to four peak-resolution textures inside the same `FolderIcon`,
-so the drag clone and native dialog still use that tile.
+style are independent. `src/folderIcons.js` is the shared fading-stack family
+for GTK swatches, the folded tile and the opening flight. Built-in layouts are
+Pile, Cascade, Rise, Fan, 2 × 2 and Diamond. `FolderPreview` layers up to four
+peak-resolution textures inside the same `FolderIcon`, so the drag clone and
+native dialog still use that tile. Named copies live in `custom-folder-icons`.
 
-`FolderStack` is the optional straight or curved launcher, not a native dialog
-or a Blur my Shell surface. It moves the preview actors into a modal layer
-and returns them on close. `folderStack/layout.js` derives each page from the
-live slot and a reversible Fluidity scalar. Magnification pauses while choosing;
+`FolderStack` is the optional straight stack, curved stack or Cloud, not
+a native dialog. It moves the preview actors into a modal layer and returns
+them on close. Opening copies live in `custom-folder-opens`.
+`folderStack/layout.js` derives each stack page from the rest
+or held slot and keeps that capacity for the open. `folderStack/cloudLayout.js`
+places Cloud icons freely above the folder; names follow the flying
+glyphs. One Blur my Shell popup sits on a hull that follows those icons.
+With Collapse like macOS the dock springs to rest and ignores hover and icon
+drags until every folder is closed. Keep magnified freezes the current zoom.
 `Dock.applyScene` commits the rows and no extra clock runs.
 
 `DockDrag` handles both Shell drag delegates and pointer events from a
@@ -143,7 +190,8 @@ of the outgoing grid or dock dialog, not on ordinary close.
 
 The native dialog lives in `Main.uiGroup` so it can open outside the overview.
 Its `_source` is the slot hit actor: unlike an icon with a scaled parent, its
-allocation already includes magnification. Shell owns the modal grab, zoom and
+allocation already includes the live slot pose. Opening with Collapse like macOS
+returns that slot to rest. Shell owns the modal grab, zoom and
 dismissal; the dock supplies the monitor and keeps the slot onscreen. This is
 stock Shell UI, not an extension animation loop. If the private folder API is
 unavailable the drawer is left untouched and the old stack popup is available.

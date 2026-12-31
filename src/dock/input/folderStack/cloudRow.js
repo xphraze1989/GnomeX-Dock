@@ -1,8 +1,8 @@
 import Clutter from 'gi://Clutter';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {applyActorBox, applyOpacity} from '../../../../engine/adapters/actorBox.js';
-import {highlightedRect} from './layout.js';
 import {cloudMember} from './cloudLayout.js';
 
 /** Freeform cloud member: icon + centered name under it. */
@@ -14,9 +14,14 @@ export class CloudRow {
         this.rank = this._scene.signal(index);
         const id = `${preview.actor._slotKey}/cloud/${app.get_id()}`;
         this._raised = this._scene.derived(() => highlight.get() === app.get_id());
+        // Lift the whole desktop icon. Growing only the glyph made the name
+        // stay put while the artwork sprang on its own.
         this._target = this._scene.derived(() => {
             const {target} = frame.get().rows[this.rank.get()];
-            return this._raised.get() ? highlightedRect(target, metrics.inset) : target;
+            if (!this._raised.get())
+                return target;
+            const lift = metrics.inset;
+            return {...target, y: target.y - lift};
         });
         this._place = this._scene.createObject({
             id: `${id}/place`, kind: 'anchor', geometry: this._target,
@@ -33,11 +38,27 @@ export class CloudRow {
         const name = app.get_name();
         const label = new St.Label({
             text: name, x_expand: true, x_align: Clutter.ActorAlign.FILL,
-            y_align: Clutter.ActorAlign.CENTER, style: 'text-align: center;',
+            y_align: Clutter.ActorAlign.START, style: 'text-align: center;',
+            visible: metrics.labelH > 0,
         });
+        label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        label.clutter_text.line_wrap = true;
+        label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+        label.clutter_text.single_line_mode = false;
+        const body = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true, y_expand: true,
+            x_align: Clutter.ActorAlign.FILL,
+        });
+        body.add_child(new St.Widget({
+            reactive: false,
+            style: `height: ${Math.round((metrics.edge + metrics.labelGap) / metrics.scale)}px;`,
+        }));
+        if (metrics.labelH > 0)
+            body.add_child(label);
         this.button = new St.Button({
-            style_class: 'gnomex-folder-row gnomex-folder-cloud-label',
-            child: label, accessible_name: name,
+            style_class: 'gnomex-cloud-cell',
+            child: body, accessible_name: name,
             can_focus: true, track_hover: true,
         });
     }
@@ -58,23 +79,22 @@ export class CloudRow {
             const glyph = this.object.content;
             applyActorBox(glyph, this.object.presented.get());
             applyOpacity(glyph, this.receiving ? 0 : alpha);
-            // Icons are not reactive by default — without this, only the label
-            // receives clicks and the cloud chrome steals the rest.
-            glyph.reactive = !!reactive;
+            glyph.reactive = false;
             this._style(glyph);
         }
         applyActorBox(this.button, box);
-        applyOpacity(this.button, this.carried && !this.showLabel ? 0 : reveal);
+        applyOpacity(this.button, this.carried ? 0 : reveal);
         this.button.reactive = reactive;
+        this._style(this.button);
     }
 
-    _style(glyph) {
+    _style(actor) {
         const highlighted = this._raised.get();
-        if (highlighted !== glyph.has_style_class_name('gnomex-folder-highlight')) {
+        if (highlighted !== actor.has_style_class_name('gnomex-folder-highlight')) {
             if (highlighted)
-                glyph.add_style_class_name('gnomex-folder-highlight');
+                actor.add_style_class_name('gnomex-folder-highlight');
             else
-                glyph.remove_style_class_name('gnomex-folder-highlight');
+                actor.remove_style_class_name('gnomex-folder-highlight');
         }
     }
 
@@ -88,6 +108,7 @@ export class CloudRow {
             this.object.content.remove_style_class_name('gnomex-folder-highlight');
             preview.release(this.object.content);
         }
+        this.button.remove_style_class_name('gnomex-folder-highlight');
         this._target.dispose();
         this._raised.dispose();
         this.rank.dispose();

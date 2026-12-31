@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 
 import {createScene} from '../engine/index.js';
 import {createDockLayout} from '../src/dock/layout/dockLayout.js';
-import {dockStrip as layoutDockStrip, PADDING_X as DOCK_PADDING_X, PADDING_Y as DOCK_PADDING_Y} from '../src/dock/layout/strip.js';
+import {dockStrip as layoutDockStrip, PADDING_X as DOCK_PADDING_X, PADDING_Y as DOCK_PADDING_Y, shelfMetrics} from '../src/dock/layout/strip.js';
+import {slotPresentation} from '../src/dock/layout/present.js';
 import {applyActorBox} from '../engine/adapters/actorBox.js';
 
 const MONITOR = {x: 0, y: 0, width: 1920, height: 1080};
@@ -18,6 +19,39 @@ function publish(layout, monitor, slotWidths, iconSize = 48, spacing = 8) {
 }
 
 describe('reactive dock layout', () => {
+    it('keeps the glass shoulders and optical baseline fixed through zoom and slide', () => {
+        for (const size of [24, 37, 48, 64, 96]) {
+            const scene = createScene();
+            const layout = createDockLayout(scene, {iconSize: size, spacing: 6});
+            const shelf = shelfMetrics(size);
+            layout.setChrome({monitor: MONITOR, iconSize: size, spacing: 6, ...shelf});
+            layout.sync(['a', 'b', 'c'].map(id => ({id, restWidth: size})));
+            const allocation = layout.allocationRect();
+            assert.equal(shelf.front + shelf.lip, allocation.height);
+            assert.ok(shelf.back < shelf.mirror && shelf.mirror < shelf.front);
+            assert.ok(shelf.inset < shelf.paddingX);
+            assert.deepEqual(layout.backgroundWorld(), allocation);
+            const rest = layout.restRectFor('a');
+            layout.setPointer(rest.x + size / 2);
+            layout.setEffectWidth(320);
+            layout.setMaxScale(3);
+            layout.setEnvelopeTarget(1);
+            layout.slideTo({to: 17, duration: 0.1});
+            scene.runUntilSettled();
+            const glass = layout.backgroundWorld();
+            const first = layout.worldRectFor('a');
+            const last = layout.worldRectFor('c');
+            assert.ok(Math.abs(first.x - glass.x - shelf.paddingX) < 1e-6);
+            assert.ok(Math.abs(glass.x + glass.width - last.x - last.width - shelf.paddingX) < 1e-6);
+            const pose = slotPresentation(rest, first, layout.slideOffset());
+            assert.ok(Math.abs(pose.scale - 3) < 1e-6);
+            const contact = rest.y + size + pose.translationY - shelf.footInset * pose.scale;
+            assert.ok(Math.abs(contact - allocation.y - shelf.mirror) < 1e-6);
+            assert.equal(scene.needsFrame, false);
+            scene.dispose();
+        }
+    });
+
     it('updates the background and every slot once per transaction', () => {
         const scene = createScene();
         const layout = createDockLayout(scene, {iconSize: 48, spacing: 8});

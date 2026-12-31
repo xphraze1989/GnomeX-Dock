@@ -3,6 +3,9 @@
  */
 
 import {centerRelativeToBottom} from './dock/input/folderStack/cloudLayout.js';
+import {selectedAppearance} from './appearance.js';
+import {selectedFolderIcon} from './folderIcons.js';
+import {selectedFolderOpen} from './folderOpens.js';
 
 export class Settings {
     constructor(gsettings) {
@@ -84,16 +87,26 @@ export class Settings {
     /** Snapshot of values the magnifier and dock read every frame / on rebuild. */
     snapshot() {
         const s = this._settings;
+        const folderOpen = selectedFolderOpen(s);
         return {
-            iconSize: s.get_int('icon-size'),
+            ...selectedAppearance(s),
             maxZoom: s.get_double('max-zoom'),
             effectWidth: s.get_int('effect-width'),
             envelopeOmega: s.get_double('envelope-omega'),
-            folderPreview: s.get_string('folder-preview'),
-            folderOpenStyle: s.get_string('folder-open-style'),
-            folderStackDuration: s.get_int('folder-stack-duration'),
-            folderOpenMagnify: s.get_string('folder-open-magnify'),
+            folderIcon: selectedFolderIcon(s),
+            folderOpen,
+            folderOpenStyle: folderOpen.base,
+            folderStackDuration: folderOpen.duration,
+            folderOpenMagnify: folderOpen.magnify,
+            cloud: {
+                size: folderOpen.size,
+                columns: folderOpen.columns,
+                snap: folderOpen.snap,
+                labels: folderOpen.labels,
+                padding: folderOpen.padding,
+            },
             genieDuration: s.get_int('genie-duration'),
+            customAnimations: s.get_strv('custom-animations'),
             genieTilesX: s.get_int('genie-tiles-x'),
             genieTilesY: s.get_int('genie-tiles-y'),
             genieMinimize: s.get_string('genie-minimize'),
@@ -104,11 +117,7 @@ export class Settings {
             debugSpline: s.get_boolean('debug-spline'),
             debugSlowmo: s.get_boolean('debug-slowmo'),
             debugFps: s.get_boolean('debug-fps'),
-            theme: s.get_string('theme'),
-            opacity: s.get_double('opacity'),
-            cornerRadius: s.get_int('corner-radius'),
             liveDockedWindows: s.get_boolean('live-docked-windows'),
-            iconSpacing: s.get_int('icon-spacing'),
 
             dockFixed: s.get_boolean('dock-fixed'),
             manualhide: s.get_boolean('manualhide'),
@@ -128,7 +137,6 @@ export class Settings {
             multiMonitor: s.get_boolean('multi-monitor'),
 
             showRunning: s.get_boolean('show-running'),
-            runningIndicator: s.get_string('running-indicator'),
             runningAppsExclusions: s.get_strv('running-apps-exclusions'),
             showFavorites: s.get_boolean('show-favorites'),
             showTrash: s.get_boolean('show-trash'),

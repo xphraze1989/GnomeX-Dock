@@ -14,17 +14,40 @@ export const PADDING_X = 14;
 export const PADDING_Y = 8;
 export const MARGIN_BOTTOM = 0;
 
-/** Mavericks: shelf extends past the end icons; icons sit onto the floor. */
-export const MAVERICKS_PADDING_X = 32;
-export const MAVERICKS_PADDING_TOP = 6;
-/** How far icons sit down onto the shelf floor (px). */
-export const MAVERICKS_ICON_OVERLAP = 10;
-/** Front lip thickness (px). */
-export const MAVERICKS_LIP_PX = 6;
+/** One cross-section in stage pixels for layout, the glass and its mirror. */
+export function shelfMetrics(iconSize, {lip: lipPercent = 8.3, apron: apronPercent = 24,
+    inset: insetPercent = 43, overlap = 31} = {}) {
+    const paddingTop = Math.round(iconSize * 0.09);
+    const lip = Math.max(3, Math.round(iconSize * lipPercent / 100));
+    const apron = Math.round(iconSize * apronPercent / 100);
+    const baseline = paddingTop + iconSize;
+    const inset = Math.round(iconSize * insetPercent / 100);
+    // Typical icon artwork ends just inside its texture. Keep that point
+    // on the glass as the transparent margin grows during magnification.
+    const footInset = iconSize * 0.055;
+    return {
+        paddingX: inset + Math.round(iconSize * 0.06),
+        paddingTop,
+        paddingBottom: apron + lip,
+        footInset,
+        back: baseline - Math.round(iconSize * overlap / 100),
+        mirror: baseline - footInset,
+        front: baseline + apron,
+        lip,
+        inset,
+    };
+}
 
-export function mavericksPaddingBottom(iconSize) {
-    // Half the previous apron — thin shelf under the icons.
-    return Math.max(18, Math.round(iconSize * 0.35));
+/** Shell's state adjustment is 0 on desktop, 1 in Overview and 2 in
+ * Show Apps. Sample the full transition range once and animate the UVs,
+ * so an interrupted swipe never resizes the GPU texture every frame. */
+export function reflectionRange(depth, monitorHeight, state, {reach, overviewReach}) {
+    const progress = Math.min(1, Math.max(0, state));
+    const normal = Math.min(depth * reach, monitorHeight * 0.8);
+    const expanded = Math.max(normal, monitorHeight * overviewReach / 100);
+    const height = progress > 0 ? expanded : normal;
+    const visible = normal + (expanded - normal) * progress;
+    return {height, fraction: height > 0 ? visible / height : 1};
 }
 
 function finite(value) {

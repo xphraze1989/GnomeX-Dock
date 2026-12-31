@@ -43,6 +43,8 @@ Minimized windows bind their flight progress to `trackLinear`. The clone's trans
 
 ## ENGINE API GAP
 
+ENGINE API GAP (resolved for live reflection): `engine/adapters/paintedRegion.js` samples the current view on the GPU during paint. A window-group clone missed workspace gestures and the launcher. `test/gnome/shelf.py` checks consecutive workspace frames, both overview states, partial damage and idle; `test/gnome/steam.py` checks moving windows and thumbnail updates.
+
 ENGINE API GAP: the icon's rest size is still applied with `set_size` so the box layout can allocate; the magnified world rectangle is then expressed as scale and translation. Replacing the box with positions taken only from slot rectangles would remove that write. Not done here because a box-layout allocation is what hit-testing and drag-and-drop index use, and it was not exercised in a Shell session.
 
 ENGINE API GAP (resolved for app folders): the existing linear scalar could reverse but lacked shared ease-in-out sampling, live rectangle interpolation and fractional opacity. `easeInOut`, `interpolate` and `applyOpacity` supply these on the existing clock; covered by `test/interpolation.test.js` and `test/folderStack.test.js`.

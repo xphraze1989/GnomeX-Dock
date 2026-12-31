@@ -2,7 +2,7 @@ import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 
 import {applyActorBox, applyOpacity, applyRestSize, applyVisible} from '../../../../engine/adapters/actorBox.js';
-import {pileLayer, PREVIEW_LIMIT} from './layout.js';
+import {pileLayer} from '../../../folderIcons.js';
 
 /** Keep Shell's FolderIcon as both the drag source and the native dialog owner. */
 export class FolderPreview {
@@ -18,41 +18,26 @@ export class FolderPreview {
 
     sync() {
         const {tile} = this;
-        const {folderPreview, folderOpenStyle, iconSize, maxZoom} = this._dock.config;
+        const {folderIcon, folderOpenStyle, iconSize, maxZoom, cloud} = this._dock.config;
         const scale = St.ThemeContext.get_for_stage(global.stage).scaleFactor;
         const apps = tile.view.getAllItems().map(item => item.app);
         // A transfer can redisplay twice: once for membership, then for
         // favorites. Reconcile the final Shell order at the end of commit.
         if (this._saving)
             return;
-        const textureSize = Math.ceil(Math.max(64, iconSize * maxZoom / scale));
-        const unchanged = this.mode === folderPreview &&
-            this.size === iconSize && this.textureSize === textureSize &&
+        const textureSize = Math.ceil(Math.max(64, iconSize * maxZoom / scale, cloud.size));
+        const sameApps = this.textureSize === textureSize &&
             this.apps.length === apps.length && apps.every((app, i) => app === this.apps[i]);
-        if (unchanged && this.style === folderOpenStyle)
+        const options = JSON.stringify([folderIcon, folderOpenStyle, cloud]);
+        if (sameApps && this.size === iconSize && this._options === options)
             return;
         this._beforeChange();
+        this._options = options;
         this.style = folderOpenStyle;
-        if (unchanged)
-            return;
-
-        this.mode = folderPreview;
+        this.look = folderIcon;
         this.size = iconSize;
         this.textureSize = textureSize;
         this.apps = apps;
-        if (folderPreview === 'native') {
-            if (this._bin) {
-                this._wrapper.remove_child(tile.icon);
-                tile.set_child(tile.icon);
-                applyVisible(tile.icon, true);
-                tile.remove_style_class_name('gnomex-folder-pile');
-                this._wrapper.destroy();
-                this._wrapper = this._bin = null;
-                this.layers = [];
-            }
-            return;
-        }
-
         if (!this._bin) {
             // Keep BaseIcon parented so Shell can refresh its grid and label.
             this._wrapper = new St.Widget({layout_manager: new Clutter.BinLayout()});
@@ -61,11 +46,16 @@ export class FolderPreview {
             this._wrapper.add_child(tile.icon);
             this._wrapper.add_child(this._bin);
             applyVisible(tile.icon, false);
-            tile.add_style_class_name('gnomex-folder-pile');
         }
+        if (folderIcon.plate)
+            tile.remove_style_class_name('gnomex-folder-pile');
+        else
+            tile.add_style_class_name('gnomex-folder-pile');
         applyRestSize(this._bin, iconSize, iconSize);
-        this._bin.destroy_all_children();
-        this.layers = apps.slice(0, PREVIEW_LIMIT).map(app => app.create_icon_texture(textureSize));
+        if (!sameApps || this.layers.length !== Math.min(apps.length, folderIcon.layers)) {
+            this._bin.destroy_all_children();
+            this.layers = apps.slice(0, folderIcon.layers).map(app => app.create_icon_texture(textureSize));
+        }
         this.restore();
     }
 
@@ -107,7 +97,7 @@ export class FolderPreview {
             const textures = new Map(this.layers.map((glyph, i) => [this.apps[i], glyph]));
             for (const row of rows)
                 textures.set(row.app, row.object.content);
-            this.layers = apps.slice(0, PREVIEW_LIMIT).map(app =>
+            this.layers = apps.slice(0, this.look.layers).map(app =>
                 textures.get(app) ?? app.create_icon_texture(this.textureSize));
             for (const glyph of this._bin.get_children()) {
                 if (!this.layers.includes(glyph))
@@ -136,7 +126,9 @@ export class FolderPreview {
                 this._bin.add_child(glyph);
             else
                 this._bin.set_child_above_sibling(glyph, null);
-            const {rect, alpha} = pileLayer(bounds, i, this.apps.length);
+            glyph.reactive = false;
+            const rtl = this.tile.get_text_direction() === Clutter.TextDirection.RTL;
+            const {rect, alpha} = pileLayer(bounds, i, this.apps.length, this.look, rtl);
             applyActorBox(glyph, rect);
             applyOpacity(glyph, alpha);
         }

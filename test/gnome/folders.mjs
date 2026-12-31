@@ -2,10 +2,12 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as AppDisplay from 'resource:///org/gnome/shell/ui/appDisplay.js';
 import DockExtension from './dock.js';
-import {pileLayer} from './src/dock/input/folderStack/layout.js';
+import {FOLDER_ICONS, pileLayer} from './src/folderIcons.js';
+import {cloudCell, cloudPoint} from './src/dock/input/folderStack/cloudLayout.js';
 
 function check(ok, message) {
     if (!ok)
@@ -83,6 +85,249 @@ export default class FolderTest extends DockExtension {
             });
     }
 
+    async cloud(grid, seat, move, button) {
+        const dock = this._manager.mainDock;
+        const prefs = this._settings.settings;
+        const id = 'CloudTest';
+        const apps = Array.from({length: 18}, (_, i) => `folder-test-${i}.desktop`);
+        const folder = new Gio.Settings({schema_id: 'org.gnome.desktop.app-folders.folder',
+            path: `${grid._folderSettings.path}folders/${id}/`});
+        folder.set_string('name', 'Essentials');
+        folder.set_strv('apps', apps.slice(0, 9));
+        grid._folderSettings.set_strv('folder-children', [id]);
+        prefs.set_string('folder-open-style', 'cloud');
+        prefs.set_int('folder-stack-duration', 240);
+        prefs.set_boolean('hide-tooltip', true);
+        dock.model.pinAppFolder(id, 0);
+        Main.overview.hide();
+        await wait(950);
+        const before = Main.modalCount;
+        const tile = dock.itemActors.find(a => a._item.id === id);
+        const preview = tile.folderPreview;
+        const stack = () => dock._input._folderStack;
+        const key = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        const press = symbol => {
+            for (const state of [Clutter.KeyState.PRESSED, Clutter.KeyState.RELEASED])
+                key.notify_keyval(GLib.get_monotonic_time(), symbol, state);
+        };
+        const open = async () => {
+            dock._input.activate(tile._item, tile, 1, {});
+            await wait(700);
+            check(stack()?._grab && stack()._cloud && Main.modalCount === before + 1,
+                'Cloud failed to take exactly one grab');
+        };
+        const center = row => {
+            const r = row.object.presented.get();
+            return [r.x + r.width / 2, r.y + r.height / 2];
+        };
+        const drag = async (from, to, cancel = false) => {
+            move(...from);
+            await wait(220);
+            button(true);
+            await wait(90);
+            move(...to);
+            await wait(220);
+            check(dock.drag.active, 'Cloud drag never began');
+            if (cancel) {
+                press(Clutter.KEY_Escape);
+                await wait(120);
+            }
+            const dragged = stack()?._press?.row?.app.get_id();
+            button(false);
+            for (let i = 0; i < 40 && (dock.drag.needsFrame || dock.scene.needsFrame); i++)
+                await wait(50);
+            check(!dock.drag.needsFrame, `Cloud carry did not settle after dragging ${dragged}`);
+            check(dock.layout.envelope() < 0.05, `Cloud drag magnified the dock: envelope=${dock.layout.envelope()}`);
+        };
+        for (const base of Object.keys(FOLDER_ICONS)) {
+            prefs.set_string('folder-preview', base);
+            await wait(80);
+            check(preview.look.base === base && preview.layers.length === 4, `Missing ${base} preview`);
+        }
+        prefs.set_string('folder-preview', 'native');
+        prefs.set_strv('custom-folder-icons', [JSON.stringify({
+            v: 1, id: 'grid', name: 'Grid', base: 'native', values: {fade: 20},
+        })]);
+        prefs.set_string('active-folder-icon', 'grid');
+        check(preview.layers[1].opacity === 204, '2×2 did not use the saved layer fade');
+        await open();
+        check(dock.layout.envelope() < 0.05 && tile._hit.width <= tile.iconSize + 1,
+            `Cloud left the dock magnified: envelope=${dock.layout.envelope()}`);
+        const popup = stack();
+        const panel = popup._frame.get().cloud;
+        const [one, two, three] = popup._rows;
+        check(popup._rows.length === 9 && one.object.content === preview.layers[0], 'Missing apps or copied glyph');
+        check(popup._metrics.labelGap === 8, 'Cloud labels sat against the icons');
+        const icon = one.object.presented.get();
+        move(icon.x + icon.width / 2, icon.y + icon.height / 2);
+        await wait(280);
+        check(one.button.has_style_class_name('gnomex-folder-highlight') &&
+            one.object.content.has_style_class_name('gnomex-folder-highlight'),
+            'Cloud hover did not select the icon and name');
+        if (GLib.getenv('GNOMEX_TEST_BLUR'))
+            check(global.blur_my_shell?._popup?.surfaces.has(popup._backdrop), 'Cloud blur not discovered');
+        const file = Gio.File.new_for_path(`${GLib.getenv('GNOMEX_TEST_CLOUD')}/cloud.png`);
+        const stream = file.replace(null, false, Gio.FileCreateFlags.NONE, null);
+        await new Shell.Screenshot().screenshot_area(190, 200, 900, 600, stream);
+        stream.close(null);
+        const first = center(one);
+        const neighbor = center(two);
+        const target = [panel.x + panel.width - 87, panel.y + panel.height - 74];
+        await drag(first, target, true);
+        check(!dock.settings.getFolderCloudLayouts()[id], 'Escape saved a position');
+        await drag(center(one), target);
+        check(Math.abs(center(one)[0] - target[0]) < 8 && Math.abs(center(two)[0] - neighbor[0]) < 1,
+            'Free placement shifted other apps or missed the target');
+        const hull = stack()._frame.get().cloud;
+        check(stack() === popup && center(one)[0] > hull.x && center(one)[0] < hull.x + hull.width &&
+            center(one)[1] > hull.y && center(one)[1] < hull.y + hull.height,
+            'Cloud hull lost the placed icon');
+        await drag(center(two), center(three));
+        check(Math.abs(center(three)[0] - neighbor[0]) < 1, 'Dropping on another icon did not swap');
+        press(Clutter.KEY_Escape);
+        await wait(550);
+        check(!stack() && Main.modalCount === before, 'Closing Cloud leaked the grab');
+        await open();
+        check(Math.abs(center(stack()._rows[0])[0] - target[0]) < 8, 'Position lost on reopen');
+        const tidy = stack()._cloudChrome.cleanup;
+        const [tx, ty] = tidy.get_transformed_position();
+        move(tx + tidy.width / 2, ty + tidy.height / 2);
+        await wait(120);
+        button(true);
+        await wait(60);
+        button(false);
+        await wait(650);
+        check(Math.abs(center(stack()._rows[0])[0] - first[0]) < 1, 'Clean up did not restore grid');
+        check(folder.get_strv('apps').join() === apps.slice(0, 9).join(), 'Local layout changed GNOME membership');
+        prefs.set_boolean('folder-cloud-snap', true);
+        stack()?.close();
+        await wait(550);
+        await open();
+        const snappedFrom = center(stack()._rows[0]);
+        await drag(snappedFrom, [snappedFrom[0] + 17, snappedFrom[1] - 9]);
+        const snapped = stack()._positions.get()[apps[0]];
+        const metrics = {...stack()._metrics, snap: true};
+        const expected = cloudPoint(metrics, {
+            x: snappedFrom[0] + 17 - metrics.origin.x,
+            y: snappedFrom[1] - 9 - metrics.origin.y,
+        });
+        check(Math.abs(snapped.x - expected.x) < 1 && Math.abs(snapped.y - expected.y) < 1,
+            `Snap to grid missed ${JSON.stringify(expected)}: ${JSON.stringify(snapped)}`);
+        check([0, 1, 2, 3, 4, 5, 6, 7, 8].some(i => {
+            const cell = cloudCell(metrics, i);
+            return Math.abs(cell.x - snapped.x) < 1 && Math.abs(cell.y - snapped.y) < 1;
+        }), `Snap to grid left a free place: ${JSON.stringify(snapped)}`);
+        prefs.set_boolean('folder-cloud-snap', false);
+        stack()?.close();
+        await wait(550);
+        await open();
+        const band = dock.layout.allocationRect();
+        await drag(center(stack()._rows[0]), [band.x + 3, band.y + band.height - 15]);
+        const pin = dock.itemActors.find(actor => actor._item.id === apps[0]);
+        check(pin && !folder.get_strv('apps').includes(apps[0]) && !stack(),
+            'Cloud → dock transfer did not create a pin');
+        move(200, 200);
+        await wait(650);
+        await open();
+        const pinRect = dock.layout.worldRectFor(pin._slotKey);
+        const panelAfter = stack()._frame.get().cloud;
+        await drag([pinRect.x + pinRect.width / 2, pinRect.y + pinRect.height / 2],
+            [panelAfter.x + panelAfter.width - 80, panelAfter.y + panelAfter.height - 80]);
+        check(stack()?.rowFor(apps[0]) && folder.get_strv('apps').includes(apps[0]) &&
+            !dock.itemActors.some(actor => actor._item.id === apps[0]), 'Dock → Cloud insertion failed');
+        stack().close();
+        await wait(550);
+        prefs.set_int('folder-cloud-columns', 3);
+        prefs.set_int('folder-cloud-size', 88);
+        folder.set_strv('apps', apps);
+        await wait(400);
+        await open();
+        check(stack()._pager, 'Missing Cloud overflow page');
+        press(Clutter.KEY_Page_Down);
+        await wait(500);
+        check(stack()._page === 1 && stack()._rows.length, 'Cloud did not turn the page');
+        move(100, 100);
+        await wait(100);
+        button(true);
+        await wait(80);
+        button(false);
+        await wait(600);
+        check(!stack() && Main.modalCount === before && !dock.scene.needsFrame,
+            'Outside click did not close and settle');
+    }
+
+    async groupPins(grid, move, button) {
+        const dock = this._manager.mainDock;
+        const prefs = this._settings.settings;
+        prefs.set_string('folder-open-style', 'curved');
+        prefs.set_string('folder-preview', 'stacked');
+        prefs.set_int('effect-width', 500);
+        prefs.set_int('icon-size', 64);
+        prefs.set_int('icon-spacing', 6);
+        prefs.set_boolean('show-show-apps-button', false);
+        prefs.set_boolean('show-trash', false);
+        const pins = Array.from({length: 16}, (_, i) => `folder-test-${i}.desktop`);
+        global.settings.set_strv('favorite-apps', pins);
+        grid._folderSettings.set_strv('folder-children', []);
+        Main.overview.hide();
+        await wait(950);
+
+        // Near the left end of a long row, sending retiring slots to the
+        // right end used to invert the magnified background on release.
+        const [, target, source] = pins;
+        const center = key => {
+            const r = dock.layout.restRectFor(key);
+            return [r.x + r.width / 2, r.y + r.height / 2];
+        };
+        const [x, y] = center(`app:${source}`);
+        move(x, y);
+        await wait(550);
+        button(true);
+        await wait(120);
+        move(x, y - 24);
+        await wait(320);
+        move(...center(`app:${target}`));
+        await wait(500);
+        check(dock.drag._drag?.into?._item.id === target, 'Dock drag missed the target app');
+        button(false);
+        for (let i = 0; i < 60 && (dock.drag.needsFrame || dock.scene.needsFrame); i++)
+            await wait(50);
+
+        const children = grid._folderSettings.get_strv('folder-children');
+        const [id] = children;
+        const key = `app-folder:${id}`;
+        const expected = pins.map(app => `app:${app}`);
+        expected.splice(1, 2, key);
+        check(children.length === 1 && prefs.get_strv('pinned-items').join() === expected.join(),
+            'Grouping did not replace both pins with one launcher folder');
+        const folder = dock.itemActors.find(actor => actor._slotKey === key);
+        check(!dock.drag.needsFrame && folder?.insertProgress === 1,
+            `Folder did not settle: progress=${folder?.insertProgress}, carry=${dock.drag.needsFrame}`);
+        check(!dock.itemActors.some(actor => [source, target].includes(actor._item.id)),
+            'Grouped pins still have dock actors');
+        check(folder.appFolder.visible && folder.appFolder.getAppIds().join() === [target, source].join(),
+            `Wrong folder contents: ${folder.appFolder.getAppIds()}, visible=${folder.appFolder.visible}`);
+        move(...center(key));
+        await wait(450);
+        button(true);
+        await wait(70);
+        button(false);
+        await wait(550);
+        const stack = dock._input._folderStack;
+        check(stack?._grab && stack.rowFor(source) && stack.rowFor(target), 'New folder was not clickable');
+        check(dock.layout.envelope() < 0.05, `Grouped folder left the dock magnified: ${dock.layout.envelope()}`);
+        stack.close();
+        await wait(550);
+        dock.model.removeAt(dock.model.items.indexOf(folder._item));
+        Main.overview.show(2);
+        await wait(950);
+        check(grid._items.get(id)?.getAppIds().join() === [target, source].join(),
+            'Unpinning did not return the new folder to Show Apps');
+        super.disable();
+        Main.overview.hide();
+        await wait(650);
+    }
+
     async transfers(grid, seat, move, button) {
         const dock = this._manager.mainDock;
         const prefs = this._settings.settings;
@@ -112,11 +357,17 @@ export default class FolderTest extends DockExtension {
         const stack = () => dock._input._folderStack;
         const hover = () => dock._input._dropStack;
         const member = (id, popup = stack()) => center(popup.rowFor(id).object.content);
+        const settle = async () => {
+            for (let i = 0; i < 40 && (dock.drag.active || dock.drag.needsFrame || dock.scene.needsFrame); i++)
+                await wait(50);
+        };
         const open = async id => {
             const item = actor(id);
             dock._input.activate(item._item, item, 1, {});
             await wait(450);
+            await settle();
             check(stack()?._grab && Main.modalCount === modals + 1, `Failed to open ${id}`);
+            check(dock.layout.envelope() < 0.05, `${id} left the dock magnified: ${dock.layout.envelope()}`);
         };
         const start = async (point, dest) => {
             move(...point);
@@ -138,10 +389,12 @@ export default class FolderTest extends DockExtension {
         const end = async () => {
             button(false);
             await wait(900);
+            await settle();
             check(!dock.drag.active && !dock.drag.needsFrame, 'Drop did not settle');
         };
         const edge = () => {
-            const band = dock.layout.captureRect();
+            // Rest allocation stays put while hover zoom is still collapsing.
+            const band = dock.layout.allocationRect();
             return [band.x + 3, band.y + band.height - 15];
         };
         const favorites = () => global.settings.get_strv('favorite-apps');
@@ -210,10 +463,14 @@ export default class FolderTest extends DockExtension {
                 await wait(250);
             }
             await end();
+            for (let i = 0; i < 30 && hover(); i++)
+                await wait(50);
             if (cancel)
                 check(actor(c)?.opacity === 255 && favorites().includes(c) && !hover() &&
                     left.get_strv('apps').join() === [a, b].join(), 'Shell Escape changed the dock or folder');
         }
+        for (let i = 0; i < 30 && hover(); i++)
+            await wait(50);
         check(left.get_strv('apps').join() === [c, a, b].join() && !actor(c) && !hover() &&
             !favorites().includes(c) && Main.modalCount === modals, 'Shell drop into spring-loaded folder failed');
 
@@ -227,8 +484,12 @@ export default class FolderTest extends DockExtension {
         await open('Left');
         await start(member(d), edge());
         await end();
+        check(actor(d) && favorites().includes(d), 'Third extraction failed');
         await open('Right');
-        await start(member(e), slot(d));
+        await start(member(e), rest(d));
+        // The incoming gap recenters the row after the first jump.
+        move(...rest(d));
+        await wait(350);
         await end();
         const children = grid._folderSettings.get_strv('folder-children');
         const created = children.find(id => id !== 'Left');
@@ -266,9 +527,12 @@ export default class FolderTest extends DockExtension {
         move(...center(hover()._pager));
         await wait(610);
         check(hover()?._page === 1, 'Held drawer app did not advance the page');
+        await settle();
         move(...member(many[capacity], hover()));
         await wait(240);
         await end();
+        for (let i = 0; i < 30 && hover(); i++)
+            await wait(50);
         many.splice(capacity, 0, incoming);
         check(!hover() && left.get_strv('apps').join() === many.join() && !grid._items.has(incoming) &&
             !actor(incoming) && !favorites().includes(incoming), 'Drawer → stack did not preserve row and page');
@@ -296,6 +560,10 @@ export default class FolderTest extends DockExtension {
         await wait(900);
         const grid = Main.overview._overview.controls.appDisplay;
         check(grid.mapped, 'Grid not mapped');
+        if (GLib.getenv('GNOMEX_TEST_CLOUD'))
+            return this.cloud(grid, seat, move, button);
+        if (GLib.getenv('GNOMEX_TEST_GROUP'))
+            return this.groupPins(grid, move, button);
         if (GLib.getenv('GNOMEX_TEST_TRANSFERS'))
             return this.transfers(grid, seat, move, button);
         const original = Object.getPrototypeOf(grid)._loadApps;
@@ -355,10 +623,6 @@ export default class FolderTest extends DockExtension {
         check(picked() === actor._hit, `Missed ${JSON.stringify(live)}: ${global.get_pointer()} ${picked()}`);
         actor.appFolder._ensureFolderDialog();
         const dialog = actor.appFolder._dialog;
-        let zoomWidth = null;
-        dialog.child.connect('notify::scale-x', child => {
-            zoomWidth ??= child.scale_x * child.width;
-        });
         button(true);
         await wait(70);
         button(false);
@@ -366,9 +630,10 @@ export default class FolderTest extends DockExtension {
         check(dialog instanceof AppDisplay.AppFolderDialog && dialog.mapped && dialog._isOpen,
             'Desktop folder did not open');
         await checkGlass(dialog);
-        check(Math.abs(zoomWidth - live.width) < 2, `Zoom began at ${zoomWidth}, expected ${live.width}`);
+        check(dock.layout.envelope() < 0.05 && actor._hit.width <= actor.iconSize + 1,
+            `Native folder left the dock magnified: envelope=${dock.layout.envelope()} hit=${actor._hit.width}`);
         check(dialog._source === actor._hit && !dialog._needsZoomAndFade &&
-            dialog.child.scale_x === 1, 'Native zoom did not complete from live slot');
+            dialog.child.scale_x === 1, 'Native zoom did not complete from the slot');
         settings.set_string('name', 'Renamed');
         settings.set_strv('excluded-apps', [apps[1]]);
         dock.model.notify();
@@ -436,15 +701,18 @@ export default class FolderTest extends DockExtension {
             Math.abs(startW - origin.width) < 3,
             `Wrong pile origin: ${startX},${startY},${startW} vs ${JSON.stringify(origin)}`);
         const objects = dock.scene.diagnostics().objects;
+        const restOrigin = pileLayer(dock.layout.restRectFor(actor._slotKey), 0, layers.length).rect;
         await click();
         await wait(170);
         const popup = stack();
         check(popup?._rows.length === 2 && !dialog.visible && Main.modalCount === before + 1,
             'Stack did not take a modal grab');
         check(popup._rows[0].object.content === front && front.get_parent() !== bin &&
-            front.y < startY && popup._phase.value > 0 && popup._phase.value < 1,
-            `Pile did not unfold in place: ${startX},${startY},${startW} -> ${front.x},${front.y},${front.width}`);
+            front.y < restOrigin.y && popup._phase.value > 0 && popup._phase.value < 1,
+            `Pile did not unfold from rest: ${JSON.stringify(restOrigin)} -> ${front.x},${front.y},${front.width}`);
         await wait(600);
+        check(dock.layout.envelope() < 0.05 && actor._hit.width <= actor.iconSize + 1,
+            `Straight stack left the dock magnified: envelope=${dock.layout.envelope()}`);
         const [one, two] = popup._rows;
         checkStackStyle(popup);
         check(one.button.child.text === 'Folder Test 0' && two.button.child.text === 'Folder Test 2' &&
@@ -481,6 +749,8 @@ export default class FolderTest extends DockExtension {
             await wait(350);
         };
         await drag(bottom, top);
+        check(dock.layout.envelope() < 0.05 && actor._hit.width <= actor.iconSize + 1,
+            `Dragging a stack row magnified the dock: envelope=${dock.layout.envelope()}`);
         check(stack() === popup && popup._rows[1] === one && front.y < rear.y &&
             Math.abs(center(front)[1] - top[1]) < 2 && actor.appFolder.getAppIds()[0] === apps[0],
             `Drag failed to move rows before release: ${popup._press?.to}, ${front.y}, ${rear.y}`);
@@ -519,11 +789,15 @@ export default class FolderTest extends DockExtension {
             'Hover or return flight did not settle');
         checkStackStyle(popup);
         await click();
-        await wait(820);
+        await wait(900);
+        for (let i = 0; i < 40 && (dock.scene.needsFrame ||
+            dock.itemActors.some(a => a._slotKey === `app:${apps[0]}`)); i++)
+            await wait(50);
         check(!stack() && Main.modalCount === before && bin.get_last_child() === rear &&
             front.get_parent() === bin && front.opacity < rear.opacity &&
             !front.has_style_class_name('gnomex-folder-highlight') &&
-            dock.scene.diagnostics().objects === objects, 'Launch leaked stack, scene objects or grab');
+            dock.scene.diagnostics().objects === objects,
+            `Launch leaked: stack=${!!stack()} modal=${Main.modalCount}/${before} objects=${dock.scene.diagnostics().objects}/${objects} ids=${dock.itemActors.map(a => a._slotKey)}`);
 
         prefs.set_string('folder-open-style', 'curved');
         prefs.set_string('folder-preview', 'native');
@@ -535,6 +809,13 @@ export default class FolderTest extends DockExtension {
         await wait(450);
         check(stack()?._pager && stack()._rows[0].object.content.x !== stack()._rows[1].object.content.x,
             'Curved stack did not bend or page');
+        check(dock.layout.envelope() < 0.05 && actor._hit.width <= actor.iconSize + 1,
+            `Curved stack left the dock magnified: envelope=${dock.layout.envelope()}`);
+        const restSlot = dock.layout.restRectFor(actor._slotKey);
+        const frontRow = stack()._rows.map(row => row.object.presented.get())
+            .reduce((near, row) => row.y > near.y ? row : near);
+        check(Math.abs(frontRow.x + frontRow.width / 2 - (restSlot.x + restSlot.width / 2)) < 12,
+            `Curved stack opened from a magnified slot: ${JSON.stringify({frontRow, restSlot})}`);
         checkStackStyle(stack());
         const curved = stack();
         const first = curved._rows[0];

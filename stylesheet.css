@@ -19,8 +19,7 @@
 }
 
 /* Mavericks shelf: fill and corners come from the glass shader. */
-.gnomex-dock.theme-mavericks-light .gnomex-dock-background,
-.gnomex-dock.theme-mavericks-dark .gnomex-dock-background {
+.gnomex-shelf-background {
     border: none;
     box-shadow: none;
     background-color: transparent;
@@ -105,34 +104,51 @@
     icon-size: 20px;
 }
 
-/* Cartoon cloud: one glass surface (BMS), SDF-masked to the silhouette. */
-.gnomex-folder-cloud {
-    background-color: transparent;
-    border: none;
-    box-shadow: none;
+/* A quiet desktop field: icons and names sit on frosted glass, not in a window. */
+#gnomex-folder-stack .gnomex-cloud-desktop {
+    background-color: rgba(18, 22, 30, 0.58);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 28px;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.28);
 }
 
-.gnomex-folder-cloud-glass {
-    background-color: rgba(255, 255, 255, 0.75);
-    border: none;
-    border-radius: 0;
-}
-
-.gnomex-folder-cloud-glass.bms-popup-blur-target {
-    /* BMS owns fill/pipeline; mask shader clips to the cloud. */
-    background-color: transparent;
-    border-radius: 0;
-}
-
-.gnomex-folder-cloud-lobe {
-    background-color: rgba(255, 255, 255, 0.75);
-    border-radius: 9999px;
-}
-
-.gnomex-folder-cloud-label {
-    padding: 0 4px;
-    font-size: 0.85em;
+.gnomex-cloud-title {
+    color: rgba(255, 255, 255, 0.82);
+    font-size: 0.92em;
     font-weight: 600;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+}
+
+#gnomex-folder-stack .gnomex-cloud-action {
+    background-color: rgba(255, 255, 255, 0.10);
+    color: white;
+    border-radius: 14px;
+}
+
+#gnomex-folder-stack .gnomex-cloud-cell {
+    color: white;
+    border-radius: 16px;
+    font-size: 0.82em;
+    font-weight: 500;
+    padding: 4px 6px 6px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+
+#gnomex-folder-stack .gnomex-cloud-cell:hover,
+#gnomex-folder-stack .gnomex-cloud-cell:focus,
+#gnomex-folder-stack .gnomex-cloud-cell.gnomex-folder-highlight {
+    background-color: rgba(255, 255, 255, 0.28);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.42);
+    color: #ffffff;
+}
+
+#gnomex-folder-stack .gnomex-cloud-action:hover,
+#gnomex-folder-stack .gnomex-cloud-action:focus {
+    background-color: rgba(255, 255, 255, 0.20);
+}
+
+#gnomex-folder-stack .gnomex-cloud-action:active {
+    background-color: rgba(255, 255, 255, 0.30);
 }
 
 .gnomex-running-indicator {
@@ -147,6 +163,11 @@
 .gnomex-running-mark.line {
     background-color: rgba(255, 255, 255, 0.92);
     border-radius: 2px;
+}
+
+.gnomex-running-indicator.shelf-light .gnomex-running-mark {
+    background-color: white;
+    box-shadow: 0 0 4px 1px rgba(188, 227, 255, 0.95);
 }
 
 .gnomex-stack-icon {

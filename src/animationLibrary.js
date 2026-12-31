@@ -5,60 +5,51 @@
 
 import Gio from 'gi://Gio';
 
-import {compileAnimation} from '../engine/index.js';
+import {BASE_ANIMATIONS, DEFAULT_ANIMATION, animationChoice, compilePreset, readAnimation} from './animationPresets.js';
 
-let _byId = new Map();
+const sources = new Map();
+const compiled = new Map();
 
 export function loadAnimationLibrary(rootPath) {
-    const next = new Map();
+    sources.clear();
+    compiled.clear();
     const dir = Gio.File.new_for_path(`${rootPath}/animations`);
-    let enumerator = null;
-    try {
-        enumerator = dir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
-    } catch (e) {
-        console.error('GnomeX Dock: no animations folder', e);
-        _byId = next;
-        return;
-    }
-    while (true) {
-        let info = null;
-        try {
-            info = enumerator.next_file(null);
-        } catch (e) {
-            console.error('GnomeX Dock: animation folder read failed', e);
-            break;
-        }
-        if (!info)
-            break;
-        const filename = info.get_name();
-        if (!filename.endsWith('.anim'))
+    for (const {file} of Object.values(BASE_ANIMATIONS)) {
+        if (sources.has(file))
             continue;
-        const id = filename.slice(0, -5);
-        const file = dir.get_child(filename);
         try {
-            const [, bytes] = file.load_contents(null);
-            const text = typeof bytes === 'string'
-                ? bytes
-                : new TextDecoder().decode(bytes);
-            next.set(id, compileAnimation(text, id));
+            const [, bytes] = dir.get_child(`${file}.anim`).load_contents(null);
+            sources.set(file, new TextDecoder().decode(bytes));
         } catch (e) {
-            console.error(`GnomeX Dock: ${filename} was not loaded`, e);
+            console.error(`GnomeX Dock: ${file}.anim was not loaded`, e);
+        }
+    }
+}
+
+export function buildAnimation(base, duration, values) {
+    const source = sources.get(BASE_ANIMATIONS[base].file);
+    return compilePreset(source, base, duration, values);
+}
+
+/** Keep the latest version per direction. Active flights retain their own
+ * immutable choice until they settle, even if the editor changes it. */
+export function windowAnimation(cfg, restoring) {
+    const id = restoring ? cfg.genieUnminimize : cfg.genieMinimize;
+    const {base, values} = animationChoice(id, cfg.customAnimations.map(readAnimation).filter(Boolean));
+    const key = JSON.stringify([base, cfg.genieDuration, values]);
+    for (const previous of compiled.values()) {
+        if (previous.key === key) {
+            compiled.set(restoring, previous);
+            return previous.animation;
         }
     }
     try {
-        enumerator.close(null);
-    } catch {
-        // already closed
+        const animation = buildAnimation(base, cfg.genieDuration, values);
+        compiled.set(restoring, {key, animation});
+        return animation;
+    } catch (error) {
+        console.error(`GnomeX Dock: could not load ${base}`, error);
+        return base !== DEFAULT_ANIMATION && sources.has(DEFAULT_ANIMATION)
+            ? buildAnimation(DEFAULT_ANIMATION, cfg.genieDuration) : null;
     }
-    _byId = next;
-}
-
-export function animationById(id) {
-    return _byId.get(id) ?? _byId.get('classic') ?? null;
-}
-
-export function animationsForRole(role) {
-    return [..._byId.values()]
-        .filter(anim => anim.roles.includes(role))
-        .sort((a, b) => a.name.localeCompare(b.name));
 }

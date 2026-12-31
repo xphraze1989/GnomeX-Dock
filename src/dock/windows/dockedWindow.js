@@ -18,10 +18,10 @@ import {genieUsesGpu} from './deform.js';
 import {
     hideWindowActor, holdWindowUpdates, releaseWindowUpdates, showWindowActor,
 } from '../../../engine/adapters/gnomeWindows.js';
-import {WindowProxy, BOTTOM_ARRIVES} from './windowProxy.js';
+import {WindowProxy} from './windowProxy.js';
 import {planUnminimize, shouldDockMinimized} from './restorePlan.js';
 import {captureWindowGeometry} from './windowGeometry.js';
-import {animationById} from '../../animationLibrary.js';
+import {windowAnimation} from '../../animationLibrary.js';
 import {isPowerSaver} from '../../powerProfile.js';
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 
@@ -34,6 +34,9 @@ const State = {
     DOCKED: 'docked',
     RESTORING: 'restoring',
 };
+
+// The thumbnail slot should be fully open before the window arrives.
+const SLOT_OPEN_PROGRESS = 0.55;
 
 export class DockedWindowManager {
     /**
@@ -98,6 +101,14 @@ export class DockedWindowManager {
     syncAll() {
         for (const entry of this._entries.values())
             entry.proxy?.sync();
+    }
+
+    /** Preserve the same live clone and flight phase across theme size changes. */
+    resizeThumbnails(iconSize) {
+        for (const entry of this._entries.values()) {
+            entry.thumb = this._computeThumb(entry.metaWindow, iconSize);
+            this._dock.setSlotState(entry.key, this._slotOpen(entry.p), entry.thumb.slotW);
+        }
     }
 
     // ---- minimize ---------------------------------------------------------
@@ -165,6 +176,7 @@ export class DockedWindowManager {
             windowActor,
             app,
             thumb,
+            animation: windowAnimation(cfg, false),
             p: settled ? 1 : 0,
             state: settled ? State.DOCKED : State.MINIMIZING,
             timeline: null,
@@ -184,8 +196,7 @@ export class DockedWindowManager {
             gpu: genieUsesGpu(cfg.genieRenderer, parseInt(Config.PACKAGE_VERSION, 10)),
             onHardware: text => this._noteHardware(text),
             freeze: !!cfg.genieFreezeFrame && isPowerSaver(),
-            minimize: animationById(cfg.genieMinimize),
-            unminimize: animationById(cfg.genieUnminimize),
+            animation: entry.animation,
             getSlotRect: () => this._thumbRect(entry),
             geometry,
         });
@@ -203,7 +214,7 @@ export class DockedWindowManager {
         entry.proxy?.sync();
         if (!settled) {
             // Keep the dock on-screen for the flight (autohide / intellihide).
-            this._dock.visibility?.requestShow?.(Math.max(500, this._durationMs() + 200));
+            this._dock.visibility?.requestShow?.(Math.max(500, this._durationMs(entry) + 200));
             this._animateTo(entry, 1);
             return true;
         }
@@ -341,6 +352,12 @@ export class DockedWindowManager {
     _restore(entry) {
         if (entry.state === State.RESTORING)
             return;
+        // A parked window can use a newly selected restore preset. If a
+        // flight is interrupted, retrace its current shape without a jump.
+        if (entry.p === 1) {
+            entry.animation = windowAnimation(this._getSettings(), true);
+            entry.proxy.setAnimation(entry.animation);
+        }
         entry._restoreWait = false;
         entry.state = State.RESTORING;
 
@@ -426,13 +443,12 @@ export class DockedWindowManager {
     }
 
     _slotOpen(p) {
-        return clamp01(p / BOTTOM_ARRIVES);
+        return clamp01(p / SLOT_OPEN_PROGRESS);
     }
 
     _apply(entry) {
         if (!entry.proxy || entry.proxy.destroyed)
             return;
-        entry.proxy.setPhase(entry.state === State.RESTORING ? 'unminimize' : 'minimize');
         // Slot first (allocation request), then proxy (reads live rect at paint).
         this._dock.setSlotState(entry.key, this._slotOpen(entry.p), entry.thumb.slotW);
         entry.proxy.setProgress(entry.p);
@@ -441,6 +457,7 @@ export class DockedWindowManager {
 
     _animateTo(entry, target) {
         this._ensureMotion(entry);
+        entry.motion.setSpeed(1000 / this._durationMs(entry));
         // Reverse even if the preceding command hasn't advanced a frame.
         // Otherwise the old restore target can unfreeze a re-minimized source.
         entry.motion.setTarget(target);
@@ -453,18 +470,17 @@ export class DockedWindowManager {
         this._dock.ensureClock();
     }
 
-    _durationMs() {
+    _durationMs(entry) {
         const cfg = this._getSettings();
         if (cfg.debugMode && cfg.debugSlowmo)
             return 6000;
-        return Math.max(16, cfg.genieDuration);
+        return Math.max(16, entry.animation?.duration ?? cfg.genieDuration);
     }
 
     /** Apply the current duration to flights already in motion. */
     syncDebug() {
-        const speed = 1000 / this._durationMs();
         for (const entry of this._entries.values())
-            entry.motion?.setSpeed?.(speed);
+            entry.motion?.setSpeed?.(1000 / this._durationMs(entry));
         this._publishSpline();
     }
 
@@ -491,7 +507,7 @@ export class DockedWindowManager {
     _ensureMotion(entry, value = 0) {
         if (entry.motion)
             return;
-        const durationMs = this._durationMs();
+        const durationMs = this._durationMs(entry);
         entry.motion = this._dock.trackLinear(
             `genie-${entry.seq}`,
             1000 / durationMs,

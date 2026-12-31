@@ -1,28 +1,14 @@
-import {childWorldRect, easeInOut, interpolate} from '../../../../engine/index.js';
+import {easeInOut, interpolate} from '../../../../engine/index.js';
+import {pileLayer} from '../../../folderIcons.js';
 
-export const PREVIEW_LIMIT = 4;
 const LABEL_GAP = 15;
 
-/** Front to back. The same proportions apply in the tile and in flight. */
-export function pileLayer(slot, index, count) {
-    const depth = Math.min(count, PREVIEW_LIMIT) - 1;
-    const step = depth > 0 ? 0.26 / depth : 0;
-    const edge = 1 - step * depth;
-    const layer = Math.min(index, depth);
-    return {
-        rect: childWorldRect(slot, {
-            u: step * layer, v: step * (depth - layer), w: edge, h: edge,
-        }),
-        alpha: index > depth ? 0 : 0.64 ** index,
-    };
-}
-
 /** Bound the number of live rows. A long folder reserves space for a pager. */
-export function stackMetrics(slot, area, iconSize, scale, count) {
+export function stackMetrics(slot, area, iconSize, scale, count, options = {}) {
     const edge = Math.max(38 * scale, Math.min(iconSize, 64 * scale));
     const inset = 6 * scale;
     const labelOffset = inset + edge + LABEL_GAP;
-    const pitch = edge + 14 * scale;
+    const pitch = edge + (options.spacing ?? 14) * scale;
     const bottom = Math.min(slot.y, area.y + area.height) - 10 * scale;
     const height = bottom - area.y - 10 * scale;
     const pagerHeight = 38 * scale;
@@ -30,23 +16,24 @@ export function stackMetrics(slot, area, iconSize, scale, count) {
     const capacity = Math.floor((height - (paged ? pagerHeight : 0)) / pitch);
     if (capacity < 1 || area.width < edge + 100 * scale || !count)
         return null;
-    return {edge, inset, labelOffset, pitch, scale, capacity, pages: Math.ceil(count / capacity), pagerHeight};
+    return {edge, inset, labelOffset, pitch, scale, capacity, pages: Math.ceil(count / capacity),
+        pagerHeight, curve: options.curve ?? 14};
 }
 
 /** One derived picture for the entire page, with live world-space endpoints. */
-export function stackFrame({slot, area, metrics, count, page, preview, style, rtl, progress}) {
+export function stackFrame({slot, anchor = slot, area, metrics, count, page, preview, style, rtl, progress}) {
     const {edge, inset, pitch, capacity, scale, pages, pagerHeight} = metrics;
     const first = page * capacity;
     const length = Math.min(capacity, count - first);
     const margin = 10 * scale;
-    const bottom = Math.min(slot.y, area.y + area.height) - margin;
+    const bottom = Math.min(anchor.y, area.y + area.height) - margin;
     const width = Math.min(area.width - 2 * margin, edge + 204 * scale);
     const left = area.x + margin;
     const right = area.x + area.width - margin - width;
     const bend = style === 'curved'
-        ? Math.min((length - 1) * 14 * scale, 94 * scale, (right - left) / 2)
+        ? Math.min((length - 1) * metrics.curve * scale, 94 * scale, (right - left) / 2)
         : 0;
-    const start = Math.max(left, Math.min(right, slot.x + (slot.width - edge) / 2 - inset));
+    const start = Math.max(left, Math.min(right, anchor.x + (anchor.width - edge) / 2 - inset));
     const direction = start + bend > right ? -1 : 1;
     const travel = easeInOut(progress);
     const reveal = easeInOut(progress, 0.48, 1);
@@ -57,17 +44,7 @@ export function stackFrame({slot, area, metrics, count, page, preview, style, rt
         const x = start + direction * bend * curve;
         const y = bottom - (i + 1) * pitch;
         const target = {x: x + inset, y: y + inset, width: edge, height: edge};
-        const source = pileLayer(slot, index, count);
-        if (preview === 'native') {
-            // GNOME's preview stays intact and fades beneath the moving glyphs.
-            const cell = index % 4;
-            source.rect = childWorldRect(slot, {
-                u: 0.05 + (rtl ? 1 - cell % 2 : cell % 2) * 0.5,
-                v: 0.05 + Math.floor(cell / 2) * 0.5,
-                w: 0.4, h: 0.4,
-            });
-            source.alpha = 0;
-        }
+        const source = pileLayer(slot, index, count, preview, rtl);
         rows.push({source: source.rect, target, alpha: interpolate(source.alpha, 1, travel)});
     }
     const pager = pages > 1 ? {

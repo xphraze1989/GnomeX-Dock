@@ -4,8 +4,7 @@
  * Actor tree:
  *   actor (chrome). Named dash in the GNOME theme, with _background a
  *   direct child, which is the actor Blur My Shell blurs.
- *   ├── _background   (+ Mavericks shelf ShaderEffect when that theme is on)
- *   ├── shelf reflections (Mavericks only; decorative clones)
+ *   ├── _background   (Mavericks: glass and reflections in one shader)
  *   ├── windowLayer
  *   └── iconBox
  *
@@ -17,12 +16,16 @@
  */
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import St from 'gi://St';
 import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {ItemModel, ItemKind, resolveApp} from '../items.js';
+import {changesDockLayout} from '../appearance.js';
+import {ANIMATION_SETTINGS} from '../animationPresets.js';
+import {FOLDER_KEYS} from '../folderIcons.js';
 import {DockItemActor} from './dockItem.js';
 import {Magnifier} from './magnifier.js';
 import {DockedWindowManager} from './windows/dockedWindow.js';
@@ -42,13 +45,7 @@ import {WindowSlotRegistry, PLACEMENT_MODE} from './windows/windowSlotRegistry.j
 import {createScene} from '../../engine/index.js';
 import {createDockLayout} from './layout/dockLayout.js';
 import {cornerScaleFor, REFLOW_SPRING} from './layout/feel.js';
-import {
-    PADDING_X as DOCK_PADDING_X,
-    PADDING_Y as DOCK_PADDING_Y,
-    MAVERICKS_PADDING_X,
-    MAVERICKS_PADDING_TOP,
-    mavericksPaddingBottom,
-} from './layout/strip.js';
+import {PADDING_X as DOCK_PADDING_X, PADDING_Y as DOCK_PADDING_Y} from './layout/strip.js';
 import {applyActorBox} from '../../engine/adapters/actorBox.js';
 import {attachFrameClock} from '../../engine/adapters/frameClock.js';
 import {slotPresentation, backgroundPresentation} from './layout/present.js';
@@ -59,7 +56,7 @@ import {
     placeActor,
     restoreIcon,
 } from '../../engine/adapters/slotActor.js';
-import {MavericksShelf, isMavericksTheme} from './theme/mavericksShelf.js';
+import {DockTheme} from './theme.js';
 
 const URGENT_SHOW_MS = 3000;
 
@@ -99,13 +96,10 @@ export class Dock {
         // Direct child of the dock. Blur My Shell inserts its blur
         // immediately below this widget, so a wrapper in between drops it.
         this._background = new St.Widget({
-            style_class: 'gnomex-dock-background',
             x_expand: false,
             y_expand: false,
         });
         this.actor.add_child(this._background);
-        this._blurReady = false;
-        this._mavericks = null;
 
         this.windowLayer = new Clutter.Actor({
             name: 'gnomex-dock-windows',
@@ -156,8 +150,11 @@ export class Dock {
         this._drag.setDropDelegate(this._capture);
         this._pointerInside = false;
 
-        // Theme after capture exists so Mavericks backdrop can hide it.
-        this._applyTheme();
+        // Reflect the same back-to-front layers the dock paints, never the
+        // background itself or a second set of individual window proxies.
+        this._overviewAdjustment = Main.overview._overview?.controls?._stateAdjustment;
+        this._theme = new DockTheme(this.actor, this._background, [this.windowLayer, this.iconBox]);
+        this._theme.apply(this._cfg);
 
         this.model = model ?? new ItemModel(settings);
         this._windowSlots = new WindowSlotRegistry({
@@ -202,12 +199,27 @@ export class Dock {
         this._signalIds = [];
         this._connect(this.actor, 'notify::hover', () => this.syncPointerTarget());
         this._connect(this._capture, 'notify::hover', () => this.syncPointerTarget());
+        this._connect(this.actor, 'motion-event', () => this.requestPointerSample());
+        this._connect(this._capture, 'motion-event', () => this.requestPointerSample());
         const onScroll = (_a, event) => this._input?.onDockScroll(event) ?? Clutter.EVENT_PROPAGATE;
         this._connect(this._capture, 'scroll-event', onScroll);
-        this._connect(this._capture, 'button-press-event', () => Clutter.EVENT_STOP);
+        this._connect(this._capture, 'button-press-event', (_actor, event) => {
+            this._input?.onBackgroundPress(event);
+            return Clutter.EVENT_STOP;
+        });
+        this._connect(this.actor, 'button-press-event', (_actor, event) =>
+            this._input?.onBackgroundPress(event) ?? Clutter.EVENT_PROPAGATE);
         this._connect(this.actor, 'scroll-event', onScroll);
         this._connect(Main.layoutManager, 'monitors-changed', () => this.positionDock());
         this._connect(global.display, 'workareas-changed', () => this.positionDock());
+        if (this._overviewAdjustment) {
+            // Shell drives this value for timed transitions, gestures and
+            // cancellations alike. Don't start a second animation or clock.
+            this._connect(this._overviewAdjustment, 'notify::value', () => {
+                if (this._theme.metrics)
+                    this._syncTheme(this._dockLayout.allocationRect(), this._dockLayout.backgroundWorld());
+            });
+        }
 
         // Overview: stay visible (overview integration owns stock dash)
         this._connect(Main.overview, 'showing', () => {
@@ -223,7 +235,7 @@ export class Dock {
         this._settingsId = this._settings.connectAny((_s, key) => {
             if (key === 'genie-hardware-status')
                 return;
-            this.onSettingsChanged();
+            this.onSettingsChanged(key);
         });
 
         this._drag.setDropDelegate(this.iconBox);
@@ -269,9 +281,42 @@ export class Dock {
         return this._capture;
     }
 
-    onSettingsChanged() {
+    onSettingsChanged(key = null) {
+        // Positions are read on open. Saving a drop must not rebuild the dock
+        // or interrupt the modal gesture that made the edit.
+        if (key === 'folder-cloud-layouts')
+            return;
+        const previous = this._cfg;
         this._cfg = this._settings.snapshot();
-        this._applyTheme();
+        if (ANIMATION_SETTINGS.includes(key))
+            return;
+        if (FOLDER_KEYS.includes(key)) {
+            for (const actor of this._itemActors)
+                actor.folderPreview?.sync();
+            if (this._folderOpen)
+                this.setFolderOpenMagnify(true);
+            return;
+        }
+        this._theme.apply(this._cfg);
+        if (previous.iconSize !== this._cfg.iconSize)
+            this.dockedWindows.resizeThumbnails(this._cfg.iconSize);
+        else if (key === 'custom-themes' || key === 'active-custom-theme' || key === 'theme') {
+            const indicatorsChanged = previous.runningIndicator !== this._cfg.runningIndicator;
+            if (indicatorsChanged)
+                this._refreshRunningIndicators();
+            if (changesDockLayout(previous, this._cfg)) {
+                this.positionDock();
+            } else {
+                // setMaterial updates only changed shader uniforms. Leave the
+                // scene and its input actors alone for color/highlight edits.
+                const {reach, overviewReach} = this._cfg.appearance;
+                if (reach !== previous.appearance.reach || overviewReach !== previous.appearance.overviewReach)
+                    this._syncTheme(this._dockLayout.allocationRect(), this._dockLayout.backgroundWorld());
+                if (indicatorsChanged)
+                    this._placeRunningIndicators();
+            }
+            return;
+        }
         for (const a of this._itemActors) {
             a.setSizes(this._cfg.iconSize, this._cfg.maxZoom);
             a.folderPreview?.sync();
@@ -325,6 +370,8 @@ export class Dock {
             } catch {
                 // already gone
             }
+            if (watch.tid)
+                GLib.source_remove(watch.tid);
             void appId;
         }
         this._launchWatches = null;
@@ -339,8 +386,7 @@ export class Dock {
         }
         this._signalIds = [];
 
-        this._mavericks?.destroy();
-        this._mavericks = null;
+        this._theme.destroy();
         this._windowSlots = null;
         this._capture?.destroy();
         this._capture = null;
@@ -371,84 +417,6 @@ export class Dock {
         this.windowLayer = null;
     }
 
-    _applyTheme() {
-        const {theme, opacity, cornerRadius} = this._cfg;
-        this.actor.remove_style_class_name('theme-dark-glass');
-        this.actor.remove_style_class_name('theme-light-glass');
-        this.actor.remove_style_class_name('theme-solid');
-        this.actor.remove_style_class_name('theme-gnome');
-        this.actor.remove_style_class_name('theme-mavericks-light');
-        this.actor.remove_style_class_name('theme-mavericks-dark');
-        this.actor.add_style_class_name(`theme-${theme}`);
-
-        // Blur My Shell does not blur Main.overview.dash once we hide it.
-        // It searches the stage for a visible actor named "dash" that owns
-        // a _background, then paints the blur behind that actor. The GNOME
-        // theme is that actor: this dock, with the shell's dash-background
-        // class, still stretched by the dock.
-        this._blurReady = false;
-        if (theme === 'gnome') {
-            this._mavericks?.detach();
-            this.actor.name = 'dash';
-            this.actor._background = this._background;
-            // The minimize clone is a child and travels above the dock.
-            // An always-offscreen dock would crop that flight to the bar.
-            this.actor.set_style('padding: 0;');
-            this._background.show();
-            this._background.remove_style_class_name('gnomex-dock-background');
-            this._background.add_style_class_name('dash-background');
-            this._background.set_style('padding: 0; margin: 0;');
-            this._notifyBlurMyShell();
-            return;
-        }
-
-        // Never opt into BMS for Mavericks or the CSS glass themes.
-        this.actor.name = 'gnomex-dock';
-        this.actor._background = null;
-        this.actor.set_style('');
-        this._background.show();
-        this._background.remove_style_class_name('dash-background');
-        this._background.add_style_class_name('gnomex-dock-background');
-
-        if (isMavericksTheme(theme)) {
-            if (!this._mavericks) {
-                this._mavericks = new MavericksShelf({
-                    actor: this.actor,
-                    background: this._background,
-                    captureActor: this._capture,
-                });
-            }
-            this._mavericks.attach(
-                theme === 'mavericks-light' ? 'light' : 'dark',
-                {opacity, cornerRadius});
-            this._notifyBlurMyShell();
-            return;
-        }
-
-        this._mavericks?.detach();
-        let bg;
-        if (theme === 'light-glass')
-            bg = `rgba(245,245,247,${opacity})`;
-        else if (theme === 'solid')
-            bg = `rgba(40,40,40,${opacity})`;
-        else
-            bg = `rgba(30,30,32,${opacity})`;
-        this._background.set_style(
-            `background-color: ${bg}; border-radius: ${cornerRadius}px;`);
-        this._notifyBlurMyShell();
-    }
-
-    /** Ask Blur My Shell to look again. It only discovers a dock by name. */
-    _notifyBlurMyShell() {
-        if (!this.actor?.get_parent())
-            return;
-        try {
-            global.blur_my_shell?._dash_to_dock_blur?.queue_discovery?.();
-        } catch {
-            // not installed, or its API moved
-        }
-    }
-
     _monitor() {
         return Main.layoutManager.monitors[this.monitorIndex] ??
             Main.layoutManager.primaryMonitor;
@@ -464,6 +432,8 @@ export class Dock {
         });
         this._magnifyHover = false;
         this._magnifyPaused = false;
+        this._folderOpen = false;
+        this._pointerPending = false;
         this._clockHold = 0;
         this._cloneNudge = 0;
         this._clock = attachFrameClock({
@@ -476,7 +446,7 @@ export class Dock {
 
     _clockNeeded() {
         return !!this._scene?.needsFrame ||
-            (this._magnifyHover && !this._magnifyPaused) ||
+            this._pointerPending ||
             this._clockHold > 0 ||
             this._cloneNudge > 0 ||
             !!this._drag?.needsFrame ||
@@ -498,7 +468,24 @@ export class Dock {
             this._clock?.ensure();
     }
 
+    // The hit actors and gaps cover the whole magnified row. Coalesce their
+    // motion into the next scene step; a stationary pointer needs no timeline.
+    requestPointerSample() {
+        if (!this._magnifyPaused && !this._folderCollapses() && !this._pointerPending) {
+            this._pointerPending = true;
+            this.ensureClock();
+        }
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    /** Collapse keeps the envelope at rest for the whole open folder. */
+    _folderCollapses() {
+        return this._folderOpen && this._cfg.folderOpenMagnify !== 'hold';
+    }
+
     setMagnifyHover(hovered) {
+        if (this._folderCollapses())
+            hovered = false;
         this._magnifyHover = hovered;
         this._dockLayout?.setEnvelopeTarget(hovered ? 1 : 0);
         if (hovered && !this._magnifyPaused)
@@ -510,19 +497,29 @@ export class Dock {
         this._magnifyPaused = paused;
         this._dockLayout?.setEnvelopePaused(paused);
         if (!paused)
-            this.ensureClock();
+            this.requestPointerSample();
     }
 
     /**
-     * While a folder/stack is open: `hold` freezes hover zoom (current GnomeX
-     * feel); `collapse` leaves the envelope free so leaving the dock shrinks
-     * it like macOS.
+     * While a folder/stack is open: `hold` freezes the current zoom;
+     * `collapse` drops magnification to rest and ignores hover and icon drags
+     * until the folder closes.
      */
-    setFolderOpenMagnify(held) {
-        if (held && this._cfg.folderOpenMagnify === 'hold')
-            this.setMagnifyPaused(true);
-        else
+    setFolderOpenMagnify(open) {
+        this._folderOpen = !!open;
+        if (!open) {
             this.setMagnifyPaused(false);
+            this.syncPointerTarget();
+            return;
+        }
+        if (this._cfg.folderOpenMagnify === 'hold') {
+            this.setMagnifyPaused(true);
+            return;
+        }
+        this.setMagnifyPaused(false);
+        this._magnifyHover = false;
+        this._dockLayout?.setEnvelopeTarget(0);
+        this.ensureClock();
     }
 
     /** Keep the clock awake for something still on its own ease (the stack fan). */
@@ -541,7 +538,9 @@ export class Dock {
             }
             this.dockedWindows?.tickRestoreWaits?.();
             this._drag?.tick();
-            if ((this._magnifyHover || this._drag?.wantsMagnify) && !this._magnifyPaused)
+            this._pointerPending = false;
+            if ((this._magnifyHover || this._drag?.wantsMagnify) &&
+                !this._magnifyPaused && !this._folderCollapses())
                 this.magnifier?.sample();
             this._scene?.step(dt);
             this.applyScene();
@@ -609,12 +608,10 @@ export class Dock {
 
         const iconSize = this._cfg.iconSize;
         const spacing = this._cfg.iconSpacing;
-        const mavericks = isMavericksTheme(this._cfg.theme);
-        const paddingX = mavericks ? MAVERICKS_PADDING_X : DOCK_PADDING_X;
-        const paddingTop = mavericks ? MAVERICKS_PADDING_TOP : DOCK_PADDING_Y;
-        const paddingBottom = mavericks
-            ? mavericksPaddingBottom(iconSize)
-            : DOCK_PADDING_Y;
+        const shelf = this._theme.metrics;
+        const paddingX = shelf?.paddingX ?? this._cfg.appearance.paddingX ?? DOCK_PADDING_X;
+        const paddingTop = shelf?.paddingTop ?? this._cfg.appearance.paddingY ?? DOCK_PADDING_Y;
+        const paddingBottom = shelf?.paddingBottom ?? this._cfg.appearance.paddingY ?? DOCK_PADDING_Y;
         const entries = this._drag.layoutEntries(iconSize);
         this._scene.transaction(() => {
             this._dockLayout.setChrome({
@@ -629,12 +626,15 @@ export class Dock {
                 paddingX,
                 paddingTop,
                 paddingBottom,
+                footInset: shelf?.footInset ?? 0,
             });
             this._dockLayout.sync(entries);
         });
         this.applyScene();
-        this.iconBox.set_style(
-            `spacing: ${spacing}px; padding: ${paddingTop}px ${paddingX}px 0;`);
+        // St scales CSS lengths, but the strip and its shader use stage units.
+        const cssScale = St.ThemeContext.get_for_stage(global.stage).scaleFactor || 1;
+        this.iconBox.set_style(`spacing: ${spacing / cssScale}px; ` +
+            `padding: ${paddingTop / cssScale}px ${paddingX / cssScale}px 0;`);
         this.visibility?.update?.();
     }
 
@@ -644,18 +644,15 @@ export class Dock {
             return;
         const allocation = this._dockLayout.allocationRect();
         applyActorBox(this.actor, allocation);
-        applySlide(this.actor, this._dockLayout.slideOffset());
+        const slide = this._dockLayout.slideOffset();
+        applySlide(this.actor, slide);
         if (allocation.width > 1 && allocation.height > 1)
             applyActorBox(this._background, {
                 x: 0, y: 0, width: allocation.width, height: allocation.height,
             });
-        const background = backgroundPresentation(allocation, this._dockLayout.backgroundWorld());
+        const glass = this._dockLayout.backgroundWorld();
+        const background = backgroundPresentation(allocation, glass);
         applyPose(this._background, {...background, pivotX: 0, pivotY: 0.5});
-        if (!this._blurReady && this.actor.name === 'dash' &&
-            this._background.width > 1 && this.actor.get_parent()) {
-            this._blurReady = true;
-            this._notifyBlurMyShell();
-        }
         const dragged = this._drag?.draggedActor;
         for (const actor of this._itemActors) {
             if (actor === dragged)
@@ -667,7 +664,7 @@ export class Dock {
             const world = this._dockLayout.worldRectFor(id);
             if (!rest || !world)
                 continue;
-            const pose = slotPresentation(rest, world);
+            const pose = slotPresentation(rest, world, slide);
             applyPose(actor.magnifyActor, {
                 ...pose, scaleX: pose.scale, scaleY: pose.scale, pivotX: 0.5, pivotY: 1,
             });
@@ -680,23 +677,16 @@ export class Dock {
         const band = this._dockLayout.captureRect();
         if (this._capture && band)
             applyActorBox(this._capture, band);
-        if (this._mavericks?.attached) {
-            try {
-                this._mavericks.sync({
-                    allocation,
-                    slide: this._dockLayout.slideOffset(),
-                    iconSize: this._cfg.iconSize,
-                    itemActors: this._itemActors,
-                    worldRectFor: id => this._dockLayout.worldRectFor(id),
-                });
-            } catch (e) {
-                console.error('GnomeX Dock: mavericks shelf sync failed', e);
-            }
-        }
+        this._syncTheme(allocation, glass);
         this._input?.applyFolderStack();
         this._input?.placeTooltip();
         this._drag?.applyFlight();
         this.dockedWindows?.syncAll();
+    }
+
+    _syncTheme(allocation, glass) {
+        this._theme.sync(allocation, glass, this._monitor()?.height ?? 0,
+            this._overviewAdjustment?.value ?? 0);
     }
 
     /** Pointer is inside the magnified band, including the gaps between icons. */
@@ -712,7 +702,7 @@ export class Dock {
         if (inside === this._pointerInside)
             return;
         this._pointerInside = inside;
-        this.magnifier?.setHovered(inside);
+        this.magnifier?.setHovered(inside && !this._folderCollapses());
         this.visibility?.update?.();
     }
 
@@ -749,6 +739,42 @@ export class Dock {
     }
 
     /**
+     * Record that activate() has run. The launch watch ignores STOPPED until
+     * this point, because ensureRunningAppSlot happens first.
+     */
+    noteLaunchActivated(appId) {
+        const watch = this._launchWatches?.get(appId);
+        if (!watch)
+            return;
+        watch.activated = true;
+        const state = watch.app.get_state?.();
+        if (state === Shell.AppState.STARTING)
+            watch.sawStarting = true;
+        else if (state === Shell.AppState.RUNNING)
+            this._clearLaunchWatch(appId);
+    }
+
+    _clearLaunchWatch(appId) {
+        const watch = this._launchWatches?.get(appId);
+        if (!watch)
+            return;
+        this._launchWatches.delete(appId);
+        try {
+            watch.app.disconnect(watch.sid);
+        } catch {
+            // already gone
+        }
+        if (watch.tid)
+            GLib.source_remove(watch.tid);
+        const item = this.model?.items?.find(
+            i => i.kind === ItemKind.APP && i.id === appId);
+        if (item?._launching) {
+            item._launching = false;
+            this.model?.syncRunning?.(this._launchingIds());
+        }
+    }
+
+    /**
      * Clear `_launching` after Shell has entered STARTING and then left it
      * (RUNNING, or STOPPED on a failed launch). Do not clear on the initial
      * STOPPED state — ensureRunningAppSlot runs before activate().
@@ -757,41 +783,43 @@ export class Dock {
         this._launchWatches ??= new Map();
         if (!app || this._launchWatches.has(appId))
             return;
-        let sawStarting = app.get_state?.() === Shell.AppState.STARTING;
-        const clear = () => {
-            const watch = this._launchWatches.get(appId);
-            if (!watch)
-                return;
-            this._launchWatches.delete(appId);
-            try {
-                watch.app.disconnect(watch.sid);
-            } catch {
-                // already gone
-            }
-            const item = this.model?.items?.find(
-                i => i.kind === ItemKind.APP && i.id === appId);
-            if (item?._launching) {
-                item._launching = false;
-                this.model?.syncRunning?.(this._launchingIds());
-            }
+        const watch = {
+            app,
+            sid: 0,
+            tid: 0,
+            activated: false,
+            sawStarting: app.get_state?.() === Shell.AppState.STARTING,
         };
-        let sid = 0;
         try {
-            sid = app.connect('notify::state', () => {
+            watch.sid = app.connect('notify::state', () => {
+                const current = this._launchWatches?.get(appId);
+                if (!current)
+                    return;
                 const state = app.get_state?.();
                 if (state === Shell.AppState.STARTING) {
-                    sawStarting = true;
+                    current.sawStarting = true;
                     return;
                 }
-                if (state === Shell.AppState.RUNNING || sawStarting)
-                    clear();
+                if (state === Shell.AppState.RUNNING || current.sawStarting)
+                    this._clearLaunchWatch(appId);
             });
         } catch {
             return;
         }
-        this._launchWatches.set(appId, {app, sid});
+        // A short-lived process can return to STOPPED without a STARTING
+        // notify. Do not treat the pre-activate STOPPED as a finished launch.
+        watch.tid = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 700, () => {
+            const current = this._launchWatches?.get(appId);
+            if (current)
+                current.tid = 0;
+            const state = app.get_state?.();
+            if (state !== Shell.AppState.STARTING && state !== Shell.AppState.RUNNING)
+                this._clearLaunchWatch(appId);
+            return GLib.SOURCE_REMOVE;
+        });
+        this._launchWatches.set(appId, watch);
         if (app.get_state?.() === Shell.AppState.RUNNING)
-            clear();
+            this._clearLaunchWatch(appId);
     }
 
     _launchingIds() {
@@ -925,12 +953,13 @@ export class Dock {
             actors.push({actor, item, key});
         }
 
-        // Slots leaving the model stay in the row until their width springs to 0.
-        for (const key of previousKeys) {
-            if (seenKeys.has(key))
-                continue;
-            const actor = this._actorsByKey.get(key);
-            if (!actor || retained.has(actor))
+        // Shrink departing slots in place. Appending them while their rest-x
+        // springs are still near the left edge reverses the magnification
+        // bounds and can give the background a negative width.
+        const previous = this._itemActors;
+        for (const [index, actor] of previous.entries()) {
+            const key = actor._slotKey;
+            if (!key || seenKeys.has(key) || retained.has(actor))
                 continue;
             if (!animatePresence) {
                 this._stopPresenceAnimation(key, {snap: true});
@@ -939,14 +968,13 @@ export class Dock {
             seenKeys.add(key);
             retained.add(actor);
             this._removingKeys.add(key);
-            actors.push({actor, item: actor._item, key, removing: true});
+            actors.splice(index, 0, {actor, item: actor._item, key, removing: true});
             toClose.push(key);
         }
 
         // Dismissing a folder on destroy can synchronously apply the scene
         // through visibility. Never present a half-destroyed actor. Retained
         // tiles must stay parented even on a rename inside the native dialog.
-        const previous = this._itemActors;
         this._itemActors = [];
         this._actorsByKey.clear();
         for (const actor of previous) {
@@ -1189,6 +1217,7 @@ export class Dock {
             return;
         const slide = this._dockLayout.slideOffset?.() ?? 0;
         const screenBottom = monitor.y + monitor.height + slide;
+        const lip = this._theme.metrics?.lip;
         for (const actor of this._itemActors) {
             const indicator = actor._indicator;
             const size = actor.indicatorSize?.();
@@ -1201,9 +1230,22 @@ export class Dock {
                 indicator.get_parent()?.remove_child(indicator);
                 Main.uiGroup.add_child(indicator);
             }
+            // Running lights sit in the cut edge, below the reflected image.
+            if (indicator._shelfLip !== lip) {
+                indicator._shelfLip = lip;
+                if (lip)
+                    indicator.add_style_class_name('shelf-light');
+                else
+                    indicator.remove_style_class_name('shelf-light');
+                applyPose(indicator, {
+                    pivotX: 0.5, pivotY: 0.5, translationX: 0, translationY: 0,
+                    scaleX: lip ? Math.min(1.5, 0.8 + lip * 0.1) : 1,
+                    scaleY: lip ? Math.min(1, lip * 0.12) : 1,
+                });
+            }
             applyActorBox(indicator, {
                 x: world.x + (world.width - size.width) / 2,
-                y: screenBottom - 2 - size.height,
+                y: screenBottom - (lip ? (lip + size.height) / 2 : 2 + size.height),
                 width: size.width,
                 height: size.height,
             });

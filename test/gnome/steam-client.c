@@ -3,6 +3,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <stdio.h>
+#include <string.h>
 
 int main(int argc, char **argv) {
     Display *display = XOpenDisplay(NULL);
@@ -44,5 +45,11 @@ int main(int argc, char **argv) {
         XClearWindow(display, win);
         XSync(display, False);
         fprintf(stderr, "GNOMEX CLIENT: %s\n", minimized ? "white" : (restored % 2 ? "green" : "blue"));
+        // The live control can repaint again after the minimize flight ends.
+        if (minimized && !strcmp(hint.res_class, "steam_app_570") && getchar() == 'r') {
+            XSetWindowBackground(display, win, 0xff0000);
+            XClearWindow(display, win);
+            XSync(display, False);
+        }
     }
 }

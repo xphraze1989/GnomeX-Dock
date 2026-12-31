@@ -6,10 +6,9 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {insetRect, rectContains} from '../../../engine/index.js';
 import {applyActorBox, applyOpacity} from '../../../engine/adapters/actorBox.js';
 import {dropArea, dropIndex, moveMember, stackFrame, stackMetrics} from './folderStack/layout.js';
-import {createCloudChrome, notifyCloudBlur} from './folderStack/cloudChrome.js';
+import {createCloudChrome} from './folderStack/cloudChrome.js';
 import {
-    cloudChromeAlpha, cloudFrame, cloudMetrics, cloudMoveMember,
-    cloudSeedPositions, expandCloudPaintRect, hashSeed,
+    cloudFrame, cloudMetrics, cloudMoveMember, cloudNeighbor, cloudPoint, cloudSeedPositions,
 } from './folderStack/cloudLayout.js';
 import {CloudRow} from './folderStack/cloudRow.js';
 import {StackRow} from './folderStack/row.js';
@@ -48,14 +47,26 @@ export class FolderStack {
             if (!slot)
                 return false;
             this._source = slot.object.presented;
+            this._slot = () => {
+                // Collapse opens and stays at the rest slot. Hold follows the
+                // live magnified pose for the whole open.
+                if (dock.config.folderOpenMagnify !== 'hold') {
+                    const rest = dock.layout.restRectFor(this._key);
+                    if (rest)
+                        return rest;
+                }
+                return this._source.get();
+            };
             this._area = Main.layoutManager.getWorkAreaForMonitor(dock.monitorIndex);
             const scale = St.ThemeContext.get_for_stage(global.stage).scaleFactor;
             this._forDrop = forDrop;
+            const anchor = this._slot();
+            const opening = dock.config.folderOpen;
             this._metrics = this._cloud
-                ? cloudMetrics(this._source.get(), this._area, this.preview.size,
-                    scale, this.preview.apps.length)
-                : stackMetrics(this._source.get(), this._area, this.preview.size,
-                    scale, this.preview.apps.length);
+                ? cloudMetrics(anchor, this._area, this.preview.size,
+                    scale, this.preview.apps.length, dock.config.cloud)
+                : stackMetrics(anchor, this._area, this.preview.size,
+                    scale, this.preview.apps.length, opening);
             if (!this._metrics)
                 return false;
 
@@ -71,9 +82,10 @@ export class FolderStack {
             });
             this._layer.add_child(this._outside);
             if (this._cloud) {
-                // One BMS glass surface, SDF-masked to the cloud silhouette.
                 this._cloudChrome = createCloudChrome({
-                    seed: hashSeed(this._folderId),
+                    name: this.preview.actor.accessible_name || this.preview.tile.name,
+                    metrics: this._metrics,
+                    tidy: () => this._tidyCloud(),
                 });
                 this._backdrop = this._cloudChrome.actor;
                 this._layer.add_child(this._backdrop);
@@ -105,26 +117,8 @@ export class FolderStack {
             dock.setFolderOpenMagnify(true);
             dock.visibility.setFolderOpen(this, true);
             this._createPage();
-            if (this._cloudChrome && this._positions) {
-                const openFrame = cloudFrame({
-                    slot: this._source.get(),
-                    area: this._area,
-                    metrics: this._metrics,
-                    memberIds: this.preview.apps.map(app => app.get_id()),
-                    positions: this._positions.get(),
-                    progress: 1,
-                    preview: this.preview.mode,
-                });
-                this._cloudChrome.prepare(
-                    expandCloudPaintRect(openFrame.openCloud, openFrame.rows.map(r => r.target)));
-            }
-            // Add after chrome+BMS targets exist so popup blur discovers them.
             dock.uiGroup.add_child(this._layer);
-            if (this._cloud) {
-                notifyCloudBlur(this._layer);
-                // BMS parents blur to uiGroup — mask that actor to the cloud SDF.
-                this._cloudChrome.bindBlur?.();
-            }
+            this._cloudChrome?.mounted();
         }
 
         // A spring-loaded destination must never steal the source's grab.
@@ -177,33 +171,51 @@ export class FolderStack {
     }
 
     _createPage() {
-        const {apps, mode, style, tile} = this.preview;
+        const {apps, look, style, tile} = this.preview;
         const rtl = tile.get_text_direction() === Clutter.TextDirection.RTL;
         this._pageIndex = this._scene.signal(0);
         this._count = this._scene.signal(apps.length);
         this._highlight = this._scene.signal(null);
         if (this._cloud) {
-            const memberIds = apps.map(app => app.get_id());
-            const saved = this._dock.settings.getFolderCloudLayout(this._folderId);
-            this._positions = this._scene.signal(
-                cloudSeedPositions(memberIds, saved, this._metrics.edge));
-            // Live shell size; layout origin stays pinned to the folder so
-            // growing the box never scrolls sibling icons.
+            this._saved = this._dock.settings.getFolderCloudLayout(this._folderId);
+            this._members = this._scene.signal([]);
+            this._positions = this._scene.signal({});
+            this._dragPlace = this._scene.signal(null);
             this._frame = this._scene.derived(() => cloudFrame({
-                slot: this._source.get(), area: this._area, metrics: this._metrics,
-                memberIds: this.preview.apps.map(app => app.get_id()),
+                slot: this._slot(), metrics: this._metrics,
+                memberIds: this._members.get(), count: this._count.get(),
+                first: this._page * this._metrics.capacity,
                 positions: this._positions.get(),
                 progress: this._phase.presented.get(),
-                preview: mode,
+                preview: look, rtl, drag: this._dragPlace.get(),
             }));
+            this._hullTarget = this._scene.derived(() => this._frame.get().cloud);
+            this._hull = this._scene.createObject({
+                id: `${this._key}/cloud-hull`, kind: 'anchor',
+                geometry: this._hullTarget,
+                motion: St.Settings.get().enable_animations ? 'spring' : 'rigid',
+                spring: this._dock.layout.reflowSpring(), mesh: {controls: [2, 2]},
+            });
         } else {
+            // Keep the open rows above the original zoom envelope. The
+            // folded endpoint still follows the live slot, but shrinking
+            // the dock must not move another row under the pointer.
+            const clearance = Math.max(0, this._slot().height - this.preview.size);
             this._frame = this._scene.derived(() => stackFrame({
-                slot: this._source.get(), area: this._area, metrics: this._metrics,
-                count: this._count.get(), page: this._page, preview: mode, style, rtl,
+                slot: this._slot(), area: this._area, metrics: this._metrics,
+                anchor: this._stackAnchor(clearance),
+                count: this._count.get(), page: this._page, preview: look, style, rtl,
                 progress: this._phase.presented.get(),
             }));
         }
         this._arrange(apps, 0);
+    }
+
+    _stackAnchor(clearance) {
+        const rest = this._dock.layout.restRectFor(this._key);
+        if (!rest || this._dock.config.folderOpenMagnify === 'hold')
+            return this._slot();
+        return {...rest, y: rest.y - clearance};
     }
 
     _syncPager() {
@@ -234,6 +246,10 @@ export class FolderStack {
             if (this._grab && !this._press && !this._arranging)
                 this._highlightRow(this._rows.find(r => r.button.hover));
         });
+        row.button.connect('key-focus-in', () => {
+            if (this._grab && !this._press && !this._arranging)
+                this._highlightRow(row);
+        });
         this._layer.add_child(row.button);
         this._layer.add_child(row.object.content);
         return row;
@@ -246,6 +262,7 @@ export class FolderStack {
         // Minimize destination must exist before the first window maps.
         this._dock.ensureRunningAppSlot?.(row.app.get_id());
         row.app.activate();
+        this._dock.noteLaunchActivated?.(row.app.get_id());
         Main.overview.hide();
     }
 
@@ -260,17 +277,9 @@ export class FolderStack {
 
     /** Only the current page is live. A held app survives a page turn. */
     _arrange(apps, page) {
-        if (apps.length !== this._count.get()) {
-            this._metrics = (this._cloud
-                ? cloudMetrics(this._source.get(), this._area, this.preview.size,
-                    this._metrics.scale, apps.length)
-                : stackMetrics(this._source.get(), this._area, this.preview.size,
-                    this._metrics.scale, apps.length)) ?? this._metrics;
-        }
-        if (this._cloud && this._positions) {
-            const ids = apps.filter(Boolean).map(app => app.get_id());
-            this._positions.set(cloudSeedPositions(ids, this._positions.get(), this._metrics.edge));
-        }
+        // Capacity stays at the open footprint. A magnified slot or an
+        // insertion hole must not remap page × capacity under the pointer.
+        this._metrics.pages = Math.max(1, Math.ceil(Math.max(apps.length, 1) / this._metrics.capacity));
         const {capacity, pages} = this._metrics;
         this._syncPager();
         page = Math.min(page, pages - 1);
@@ -283,6 +292,11 @@ export class FolderStack {
         }
         this.preview.restore();
         this._scene.transaction(() => {
+            if (this._cloud) {
+                const ids = visible.map(app => app.get_id());
+                this._members.set(ids);
+                this._positions.set(cloudSeedPositions(ids, this._saved, this._cloudMetrics()));
+            }
             this._count.set(apps.length);
             this._pageIndex.set(page);
             visible.forEach((app, i) => current.get(app)?.rank.set(i));
@@ -293,15 +307,8 @@ export class FolderStack {
             this._raise(this._rows[i]);
         if (this._press?.row && this._press.pointer)
             this._raise(this._press.row);
-        if (this._backdrop) {
-            this._layer.set_child_above_sibling(this._backdrop, this._outside);
-            for (let i = this._rows.length - 1; i >= 0; i--)
-                this._raise(this._rows[i]);
-            if (this._press?.row && this._press.pointer)
-                this._raise(this._press.row);
-        }
         if (this._pager) {
-            this._pager.child.text = `↑   ${page + 1} / ${pages}`;
+            this._pager.child.text = `${this._cloud ? '' : '↑   '}${page + 1} / ${pages}`;
             this._pager.accessible_name = this._pager.child.text;
         }
         this._arranging = false;
@@ -325,19 +332,42 @@ export class FolderStack {
         this._cloudChrome?.destroy();
         this._cloudChrome = null;
         this._backdrop = null;
+        if (this._hull) {
+            this._scene.destroy(this._hull);
+            this._hull = null;
+        }
+        this._hullTarget?.dispose();
+        this._hullTarget = null;
         this._frame.dispose();
         this._frame = null;
         this._positions?.dispose();
         this._positions = null;
+        this._members?.dispose();
+        this._members = null;
+        this._dragPlace?.dispose();
+        this._dragPlace = null;
         this._highlight.dispose();
         this._count.dispose();
         this._pageIndex.dispose();
     }
 
-    _persistCloudLayout() {
-        if (!this._cloud || !this._positions)
+    _cloudMetrics() {
+        return {...this._metrics, snap: !!this._dock.config.cloud?.snap};
+    }
+
+    _saveCloud(positions) {
+        this._positions.set(positions);
+        this._saved = {...this._saved, ...positions};
+        this._dock.settings.setFolderCloudLayout(this._folderId, this._saved);
+        this.apply();
+        this._dock.ensureClock();
+    }
+
+    _tidyCloud() {
+        if (!this._grab || this._press)
             return;
-        this._dock.settings.setFolderCloudLayout(this._folderId, this._positions.get());
+        this._saved = {};
+        this._saveCloud(cloudSeedPositions(this._members.get(), {}, this._cloudMetrics()));
     }
 
     /** Keep the modal source alive (and reversible) while another stack
@@ -350,9 +380,12 @@ export class FolderStack {
     containsDrop(x, y) {
         if (!this._frame)
             return false;
-        if (this._cloud)
-            return rectContains(this._frame.get().cloud, x, y);
-        return rectContains(dropArea(this._frame.get(), this._metrics, this._source.get()), x, y);
+        if (this._cloud) {
+            const {work, origin, header} = this._metrics;
+            return x >= work.x && x <= work.x + work.width &&
+                y >= work.y + header && y <= origin.y;
+        }
+        return rectContains(dropArea(this._frame.get(), this._metrics, this._slot()), x, y);
     }
 
     get acceptingDrops() {
@@ -367,11 +400,19 @@ export class FolderStack {
         if (!this._frame)
             return -1;
         if (this._cloud) {
-            if (!rectContains(this._frame.get().cloud, x, y))
+            if (!this.containsDrop(x, y))
                 return -1;
-            const index = this.preview.apps.length;
-            if (!local)
+            const {origin} = this._metrics;
+            const index = Math.min(this.preview.apps.length, (this._page + 1) * this._metrics.capacity);
+            const point = {x: x - origin.x, y: y - origin.y};
+            if (local && this._press) {
+                this._press.drop = {x: point.x - this._press.grabDX, y: point.y - this._press.grabDY};
+                this._dragPlace.set({id: this._press.row.app.get_id(), point: this._press.drop});
+            } else {
+                this._incoming = cloudPoint(this._cloudMetrics(), point);
                 this.showInsertion(index);
+                this.apply();
+            }
             return index;
         }
         const rank = dropIndex(this._frame.get(), this._metrics, x, y, !local);
@@ -389,6 +430,12 @@ export class FolderStack {
         if (!this._frame || (this._insert ?? -1) === index)
             return;
         this._insert = index;
+        if (this._cloud) {
+            if (index < 0)
+                this._incoming = null;
+            this.apply();
+            return;
+        }
         const order = [...this.preview.apps];
         if (index >= 0)
             order.splice(index, 0, null);
@@ -405,7 +452,10 @@ export class FolderStack {
             return;
         const page = (this._page + delta + pages) % pages;
         const order = [...this.preview.apps];
-        if (this._insert >= 0) {
+        if (this._cloud) {
+            this._incoming = null;
+            this._insert = -1;
+        } else if (this._insert >= 0) {
             this._insert = Math.min(order.length, page * capacity + this._insert % capacity);
             order.splice(this._insert, 0, null);
         }
@@ -425,7 +475,11 @@ export class FolderStack {
             return false;
         if (this._frame) {
             this._insert = -1;
-            this._arrange(this.preview.apps, this._page);
+            this._arrange(this.preview.apps, this._cloud ? Math.floor(index / this._metrics.capacity) : this._page);
+            if (this._cloud && this._incoming) {
+                this._saveCloud(cloudMoveMember(this._positions.get(), appId, this._incoming, this._cloudMetrics()));
+                this._incoming = null;
+            }
             this.apply();
         }
         return true;
@@ -438,27 +492,6 @@ export class FolderStack {
     returnGlyph(row) {
         this._layer.add_child(row.object.content);
         this._raise(row);
-    }
-
-    /** Cloud icons + labels: hit by geometry (glyphs may sit under reactive chrome). */
-    _pickCloudRow(x, y) {
-        for (const row of this._rows) {
-            const icon = row.object?.presented?.get?.();
-            if (icon && rectContains(icon, x, y))
-                return row;
-            const btn = row.button;
-            if (!btn?.mapped)
-                continue;
-            try {
-                const [bx, by] = btn.get_transformed_position();
-                const [bw, bh] = btn.get_transformed_size();
-                if (x >= bx && x < bx + bw && y >= by && y < by + bh)
-                    return row;
-            } catch {
-                // allocation not ready
-            }
-        }
-        return null;
     }
 
     /** The popup already has a modal grab. Capture the press before St.Button
@@ -477,27 +510,15 @@ export class FolderStack {
             if (this._press)
                 return Clutter.EVENT_STOP;
             const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
-            let row = this._rows.find(r =>
+            const row = this._rows.find(r =>
                 r.button.contains(picked) || r.object.content.contains(picked));
-            // Reactive cloud chrome steals the pick; resolve by icon/label rect.
-            if (!row && this._cloud)
-                row = this._pickCloudRow(x, y);
+            if (this._cloud && !row && (this._backdrop.contains(picked) || this._pager?.contains(picked)))
+                return Clutter.EVENT_PROPAGATE;
             // Our modal shield covers the dock too. Let an app beneath it
             // start the same drag as a normal Shell-initiated dock press.
             const actor = row ? null : this._dock.drag.appAt(x, y);
-            if (!row && !actor) {
-                // Glass fills the content box; only the cloud silhouette keeps
-                // the folder open — clicks in the box outside the cloud dismiss.
-                if (this._cloud && this._cloudChrome) {
-                    if (this._cloudChrome.hitTest(x, y))
-                        return Clutter.EVENT_STOP;
-                    if (picked && this._backdrop?.contains?.(picked)) {
-                        this.close();
-                        return Clutter.EVENT_STOP;
-                    }
-                }
+            if (!row && !actor)
                 return Clutter.EVENT_PROPAGATE;
-            }
             const from = row ? this._page * this._metrics.capacity + row.rank.get() : -1;
             this._press = {row, actor, from, to: from, start: {x, y}};
             this._highlightRow(row);
@@ -513,61 +534,31 @@ export class FolderStack {
                     this._press = null;
                     if (!drag.row)
                         this.close();
-                    else if (this._cloud ? this._pickCloudRow(x, y) === drag.row : (() => {
+                    else {
                         const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
-                        return drag.row.button.contains(picked) ||
-                            drag.row.object.content.contains(picked);
-                    })())
-                        this._launch(drag.row);
+                        if (drag.row.button.contains(picked) || drag.row.object.content.contains(picked))
+                            this._launch(drag.row);
+                    }
                 }
                 return Clutter.EVENT_STOP;
             }
             if (this._cloud && drag.row) {
                 const place = drag.row.place.presented.get();
-                const appId = drag.row.app.get_id();
-                drag.cloud = true;
-                drag.pointer = true;
                 drag.grabDX = drag.start.x - (place.x + place.width / 2);
                 drag.grabDY = drag.start.y - (place.y + place.height / 2);
-                drag.origin = {...(this._positions.get()[appId] ?? {x: 0, y: 0})};
-                this._raise(drag.row);
-            } else {
-                drag.pointer = this._dock.drag.beginStackDrag(this, drag);
-                if (!drag.pointer) {
-                    this._press = null;
-                    return Clutter.EVENT_STOP;
-                }
+            }
+            drag.pointer = this._dock.drag.beginStackDrag(this, drag);
+            if (!drag.pointer) {
+                this._press = null;
+                return Clutter.EVENT_STOP;
             }
         }
-        if (drag.cloud)
-            this._cloudDrag(drag, x, y, type === BUTTON_RELEASE);
-        else {
-            this._dock.drag.updateDrag(x, y);
-            if (type === BUTTON_RELEASE)
-                this._finishDrag(true);
-            else
-                this.apply();
-        }
+        this._dock.drag.updateDrag(x, y);
+        if (type === BUTTON_RELEASE)
+            this._finishDrag(true);
+        else
+            this.apply();
         return Clutter.EVENT_STOP;
-    }
-
-    _cloudDrag(drag, x, y, release) {
-        const center = this._frame.get().center;
-        const appId = drag.row.app.get_id();
-        const next = cloudMoveMember(
-            this._positions.get(), appId,
-            x - drag.grabDX - center.x,
-            y - drag.grabDY - center.y);
-        this._positions.set(next);
-        if (release) {
-            this._press = null;
-            this._persistCloudLayout();
-            drag.row.land();
-            drag.row.button.grab_key_focus();
-            this._highlight.set(appId);
-        }
-        this.apply();
-        this._dock.ensureClock();
     }
 
     _previewDrop(to) {
@@ -585,31 +576,22 @@ export class FolderStack {
         this._press = null;
         if (!drag?.pointer)
             return;
-        if (drag.cloud) {
-            if (!commit && drag.origin && drag.row) {
-                this._positions.set(cloudMoveMember(
-                    this._positions.get(), drag.row.app.get_id(),
-                    drag.origin.x, drag.origin.y));
-            } else if (commit) {
-                this._persistCloudLayout();
-            }
-            if (drag.row && this._layer) {
-                drag.row.land();
-                drag.row.button.grab_key_focus();
-                this._highlight.set(commit ? drag.row.app.get_id() : null);
-                this.apply();
-                this._dock.ensureClock();
-            }
-            return;
-        }
         const result = this._dock.drag.endStackDrag(commit);
+        if (this._cloud)
+            this._dragPlace?.set(null);
         if (!this._layer || !drag.row || result === 'moved')
             return;
-        const order = moveMember(this.preview.apps, drag.from, drag.to);
-        const saved = result === 'local' && this.preview.commit(order, this._rows);
-        if (!this._layer)
-            return;
-        this._arrange(this.preview.apps, Math.floor((saved ? drag.to : drag.from) / this._metrics.capacity));
+        let saved = result === 'local';
+        if (this._cloud) {
+            if (saved && drag.drop)
+                this._saveCloud(cloudMoveMember(this._positions.get(), drag.row.app.get_id(), drag.drop, this._cloudMetrics()));
+        } else {
+            const order = moveMember(this.preview.apps, drag.from, drag.to);
+            saved = saved && this.preview.commit(order, this._rows);
+            if (!this._layer)
+                return;
+            this._arrange(this.preview.apps, Math.floor((saved ? drag.to : drag.from) / this._metrics.capacity));
+        }
         drag.row.land();
         drag.row.button.grab_key_focus();
         this._highlight.set(saved ? drag.row.app.get_id() : null);
@@ -635,6 +617,8 @@ export class FolderStack {
     }
 
     _changePage(delta) {
+        if (this._cloud && this._press)
+            return;
         if (this._press?.pointer && this._dock.drag.pageDestination(delta))
             return;
         const {pages, capacity} = this._metrics;
@@ -656,8 +640,6 @@ export class FolderStack {
     }
 
     _scroll(event) {
-        if (this._cloud)
-            return Clutter.EVENT_STOP;
         const direction = event.get_scroll_direction();
         if (direction === Clutter.ScrollDirection.SMOOTH) {
             this._scrollY = (this._scrollY ?? 0) + event.get_scroll_delta()[1];
@@ -680,6 +662,23 @@ export class FolderStack {
                 this.close();
         } else if (key === Clutter.KEY_Page_Down || key === Clutter.KEY_Page_Up) {
             this._changePage(key === Clutter.KEY_Page_Down ? 1 : -1);
+        } else if (this._cloud && [Clutter.KEY_Left, Clutter.KEY_Right, Clutter.KEY_Up, Clutter.KEY_Down].includes(key)) {
+            if (this._press)
+                return Clutter.EVENT_STOP;
+            const dx = Number(key === Clutter.KEY_Right) - Number(key === Clutter.KEY_Left);
+            const dy = Number(key === Clutter.KEY_Down) - Number(key === Clutter.KEY_Up);
+            const index = this._rows.findIndex(row => row.button.has_key_focus());
+            if (index >= 0 && event.get_state() & Clutter.ModifierType.CONTROL_MASK) {
+                const id = this._rows[index].app.get_id();
+                const pos = this._positions.get()[id];
+                this._saveCloud(cloudMoveMember(this._positions.get(), id, {
+                    x: pos.x + dx * this._metrics.cellW, y: pos.y + dy * this._metrics.cellH,
+                }, this._cloudMetrics()));
+            } else {
+                const row = this._rows[cloudNeighbor(this._frame.get().rows, index, dx, dy)];
+                row.button.grab_key_focus();
+                this._highlightRow(row);
+            }
         } else if (key === Clutter.KEY_Up || key === Clutter.KEY_Down) {
             if (this._press)
                 return Clutter.EVENT_STOP;
@@ -712,40 +711,22 @@ export class FolderStack {
             if (this._cloud)
                 applyActorBox(this._outside, frame.cloud);
             else
-                applyActorBox(this._outside, dropArea(frame, this._metrics, this._source.get()));
+                applyActorBox(this._outside, dropArea(frame, this._metrics, this._slot()));
         }
-        if (this._cloudChrome) {
-            const opening = (this._target?.get?.() ?? 1) >= 0.5;
-            const travel = frame.travel;
-            const chromeAlpha = cloudChromeAlpha(travel, opening);
-            const iconBoxes = this._rows.map(row =>
-                row.object?.presented?.get?.() ?? frame.rows[row.rank.get()]?.target);
-            // One stable open silhouette; scale from the folder with the same travel
-            // as the pile→place icon lerp (no per-frame BMS resize = no lag).
-            const openCloud = frame.openCloud ?? frame.cloud;
-            const paint = expandCloudPaintRect(openCloud, travel >= 0.999 ? iconBoxes : []);
-            const slot = this._source.get();
-            this._cloudChrome.apply(paint, chromeAlpha, false, {
-                progress: travel,
-                scale: travel,
-                pivot: {
-                    x: slot.x + slot.width / 2,
-                    y: slot.y + slot.height / 2,
-                },
-                content: openCloud,
-                iconSize: this._metrics.edge,
-                icons: travel >= 0.999 ? iconBoxes : [],
-            });
+        this._cloudChrome?.apply(frame.travel, !!this._grab && reveal > 0.5,
+            this._hull?.presented.get() ?? frame.cloud);
+        let gap = this._cloud ? null : frame.rows[this._insert - this._page * this._metrics.capacity]?.target;
+        if (this._cloud && this._incoming) {
+            const {edge} = this._metrics;
+            gap = {x: frame.center.x + this._incoming.x - edge / 2,
+                y: frame.center.y + this._incoming.y - edge / 2, width: edge, height: edge};
         }
-        const gap = this._cloud
-            ? null
-            : frame.rows[this._insert - this._page * this._metrics.capacity];
         if (gap)
-            applyActorBox(this._insertMark, insetRect(gap.target, 0.55, 0.55));
+            applyActorBox(this._insertMark, insetRect(gap, 0.55, 0.55));
         applyOpacity(this._insertMark, gap ? reveal : 0);
         applyOpacity(this.preview.tile, tileAlpha);
-        applyActorBox(this._marker, insetRect(this._source.get(), 0.48, 0.48));
-        applyOpacity(this._marker, reveal);
+        applyActorBox(this._marker, insetRect(this._slot(), 0.48, 0.48));
+        applyOpacity(this._marker, this._cloud ? 0 : reveal);
         for (const row of this._rows)
             row.apply(reveal, !!this._grab && reveal > 0.5);
         if (this._pager) {

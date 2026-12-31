@@ -11,13 +11,20 @@ const root = path.join(import.meta.dirname, '..');
 const schemaPath = path.join(root, 'schemas/org.gnome.shell.extensions.gnomex-dock.gschema.xml');
 const pagesSource = fs.readFileSync(path.join(root, 'prefs/pages.js'), 'utf8');
 const controlsSource = fs.readFileSync(path.join(root, 'prefs/controls.js'), 'utf8');
-const prefsSource = pagesSource + '\n' + controlsSource;
+const prefsSource = [pagesSource, controlsSource,
+    fs.readFileSync(path.join(root, 'prefs/folders.js'), 'utf8'),
+    fs.readFileSync(path.join(root, 'src/folderOpens.js'), 'utf8'),
+    fs.readFileSync(path.join(root, 'prefs/animations.js'), 'utf8'),
+    fs.readFileSync(path.join(root, 'src/animationPresets.js'), 'utf8'),
+    fs.readFileSync(path.join(root, 'prefs/appearance.js'), 'utf8'),
+    fs.readFileSync(path.join(root, 'src/appearance.js'), 'utf8')].join('\n');
 
 const PAGE_NAMES = [
     'general',
     'appearance',
     'dock-behavior',
     'animations',
+    'folders',
     'applications',
     'widgets',
     'gestures',
@@ -31,6 +38,8 @@ const EDITABLE = [
     'icon-size',
     'icon-spacing',
     'theme',
+    'custom-themes',
+    'active-custom-theme',
     'corner-radius',
     'opacity',
     'hide-tooltip',
@@ -38,6 +47,7 @@ const EDITABLE = [
     'effect-width',
     'envelope-omega',
     'genie-duration',
+    'custom-animations',
     'genie-minimize',
     'genie-unminimize',
     'genie-renderer',
@@ -84,7 +94,15 @@ const EDITABLE = [
     'application-counter-overrides-notifications',
     'disable-overview-on-startup',
     'folder-preview',
+    'custom-folder-icons',
+    'active-folder-icon',
+    'folder-cloud-size',
+    'folder-cloud-columns',
+    'folder-cloud-snap',
+    'folder-cloud-labels',
     'folder-open-style',
+    'custom-folder-opens',
+    'active-folder-open',
     'folder-stack-duration',
     'folder-open-magnify',
     'multi-monitor',
@@ -120,7 +138,7 @@ describe('preferences schema and UI coverage', () => {
     it('enables search and defines stable page names', () => {
         assert.match(pagesSource, /search_enabled\s*=\s*true/);
         for (const name of PAGE_NAMES)
-            assert.match(pagesSource, new RegExp(`['"]${name}['"]`), `page name ${name}`);
+            assert.match(prefsSource, new RegExp(`['"]${name}['"]`), `page name ${name}`);
     });
 
     it('editable keys exist in the schema', () => {

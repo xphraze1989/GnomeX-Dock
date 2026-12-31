@@ -122,6 +122,7 @@ export class StackPopup {
 
         dock.uiGroup.add_child(this.actor);
         dock.magnifier.retain();
+        dock.visibility?.setFolderOpen(this, true);
         dock.setFolderOpenMagnify(true);
     }
 
@@ -196,7 +197,7 @@ export class StackPopup {
 
         const finish = () => {
             this.actor.destroy();
-            this._dock.setFolderOpenMagnify(false);
+            this._dock.visibility?.setFolderOpen(this, false);
             this._dock.magnifier.release();
             this._onClose?.();
         };

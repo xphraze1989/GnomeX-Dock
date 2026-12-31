@@ -4,7 +4,7 @@ EXTDIR = $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
 SCHEMA = schemas/org.gnome.shell.extensions.gnomex-dock.gschema.xml
 
 # Only these ship. Docs, tests, scripts, and build files stay in the repo.
-RUNTIME = extension.js prefs.js metadata.json stylesheet.css LICENSE src engine animations prefs
+RUNTIME = extension.js prefs.js metadata.json stylesheet.css LICENSE CHANGELOG.md src engine animations prefs
 TESTS = $(wildcard test/*.test.js)
 SOURCES = extension.js prefs.js $(shell find src -name '*.js' | sort) $(shell find prefs -name '*.js' | sort)
 
@@ -33,11 +33,11 @@ install:
 	@echo "Installed to $(EXTDIR)"
 	@echo "On Wayland: log out/in, then: make enable"
 
-# Zip for extensions.gnome.org: runtime files and the schema XML only.
+# Zip for extensions.gnome.org: runtime files, CHANGELOG.md, and the schema XML only.
 pack:
 	gnome-extensions pack --force --out-dir=dist \
 		--extra-source=src --extra-source=engine --extra-source=animations --extra-source=prefs \
-		--extra-source=LICENSE \
+		--extra-source=LICENSE --extra-source=CHANGELOG.md \
 		--schema=$(SCHEMA) \
 		$$( [ -d po ] && echo --podir=po ) \
 		.

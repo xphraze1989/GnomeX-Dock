@@ -1,0 +1,14 @@
+# One affine transform for every point. Arc uses the same path with lift.
+name: Glide
+role: minimize unminimize
+
+easing = 0.8
+travelExponent = 1
+liftPixels = 0
+p = pow(mix(progress, smootherstep(progress), easing), travelExponent)
+lift = 4 * p * (1 - p) * liftPixels
+scale = min(slotWidth / (frameW * width), slotHeight / (frameH * height))
+targetX = slotX + slotWidth / 2 + (tx - frameX - frameW / 2) * width * scale
+targetY = slotY + slotHeight / 2 + (ty - frameY - frameH / 2) * height * scale
+position.x = mix(tx * width, targetX, p)
+position.y = mix(ty * height, targetY, p) - lift

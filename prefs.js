@@ -6,7 +6,6 @@ import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Ex
 import * as Config from 'resource:///org/gnome/Shell/Extensions/js/misc/config.js';
 
 import {fluidityName} from './engine/index.js';
-import {animationsForRole, loadAnimationLibrary} from './src/animationLibrary.js';
 import {powerProfile, stopPowerProfile, watchPowerProfile} from './src/powerProfile.js';
 import {buildPreferences} from './prefs/pages.js';
 
@@ -23,8 +22,6 @@ export default class GnomeXDockPreferences extends ExtensionPreferences {
             _,
             N_,
             fluidityName,
-            loadAnimationLibrary,
-            animationsForRole,
             powerProfile,
             watchPowerProfile,
             stopPowerProfile,

@@ -41,14 +41,20 @@
     {
       "file": "src/dock/input/dockInput.js",
       "rule": "timeout",
-      "count": 3,
-      "reason": "Scroll dead time, menu hover release, and tooltip delay. None of them animates an actor."
+      "count": 2,
+      "reason": "Scroll dead time and tooltip delay. Neither animates an actor."
     },
     {
       "file": "src/dock/input/launchFeedback.js",
       "rule": "timeout",
       "count": 1,
       "reason": "8 second cap on a launch bounce when no window appears. The bounce itself is an engine slot motion."
+    },
+    {
+      "file": "src/dock/dock.js",
+      "rule": "timeout",
+      "count": 1,
+      "reason": "Clears a launching slot if the app returns to STOPPED without a STARTING notify. It does not animate actors."
     },
     {
       "file": "src/dock/dockItem.js",
@@ -71,8 +77,8 @@
     {
       "file": "src/dock/input/itemMenu.js",
       "rule": "set_position",
-      "count": 2,
-      "reason": "Menu and tooltip placement."
+      "count": 1,
+      "reason": "Tooltip placement. Shell positions the context menu."
     },
     {
       "file": "src/services/locations.js",

@@ -1,417 +1,237 @@
-/**
- * Pure geometry for the cloud folder open style: seeded freeform places,
- * content-driven bounds, and open/close frames from the dock pile.
- *
- * Icon offsets are relative to the cloud's bottom-center, which stays pinned
- * over the folder dock icon so dragging one icon never scrolls the others.
- */
+/** Cloud is a free desktop. Icons keep a stable origin above the folder;
+ * the glass hull follows wherever they are placed. */
+import {easeInOut, interpolate, unionRects} from '../../../../engine/index.js';
+import {pileLayer} from '../../../folderIcons.js';
 
-import {easeInOut, interpolate} from '../../../../engine/index.js';
-import {pileLayer} from './layout.js';
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-/** Padding so the cartoon cloud body wraps icons + labels. */
-export const CLOUD_PAD = 96;
-export const CLOUD_LABEL_H = 22;
-/** Extra paint slack so spring overshoot / fast drags do not clip the silhouette. */
-export const CLOUD_PAINT_SLACK = 96;
-/** Gap between cloud bottom and the top of the folder dock icon. */
-export const CLOUD_DOCK_GAP = 16;
-
-/**
- * Cloud chrome opacity vs expand progress — locked to icon travel.
- * @param {number} progress 0..1 travel (already eased by the expand scalar)
- * @param {boolean} [_opening]
- */
-export function cloudChromeAlpha(progress, _opening) {
-    const p = typeof progress === 'number' && Number.isFinite(progress)
-        ? Math.min(1, Math.max(0, progress))
-        : 0;
-    return p;
-}
-
-/**
- * Grow the cloud paint rect to cover live icon boxes + slack (no hard clip).
- * @param {{x:number,y:number,width:number,height:number}} base
- * @param {{x:number,y:number,width:number,height:number}[]} [icons]
- * @param {number} [slack]
- */
-export function expandCloudPaintRect(base, icons = [], slack = CLOUD_PAINT_SLACK) {
-    if (!base)
-        return {x: 0, y: 0, width: 1, height: 1};
-    let minX = base.x;
-    let minY = base.y;
-    let maxX = base.x + base.width;
-    let maxY = base.y + base.height;
-    for (const box of icons) {
-        if (!box || !(box.width > 0 && box.height > 0))
-            continue;
-        minX = Math.min(minX, box.x);
-        minY = Math.min(minY, box.y);
-        maxX = Math.max(maxX, box.x + box.width);
-        maxY = Math.max(maxY, box.y + box.height);
-    }
-    const pad = Math.max(0, slack);
-    return {
-        x: minX - pad,
-        y: minY - pad,
-        width: Math.max(1, maxX - minX + pad * 2),
-        height: Math.max(1, maxY - minY + pad * 2),
-    };
-}
-
-/**
- * Dock slot center as UV inside the cloud rect (may sit slightly below 1).
- * @param {{x:number,y:number,width:number,height:number}} cloudRect
- * @param {{x:number,y:number,width:number,height:number}} slotRect
- * @returns {{u:number,v:number}}
- */
-export function suckUv(cloudRect, slotRect) {
-    const w = Math.max(1, cloudRect?.width ?? 1);
-    const h = Math.max(1, cloudRect?.height ?? 1);
-    const cx = (slotRect?.x ?? 0) + (slotRect?.width ?? 0) / 2;
-    const cy = (slotRect?.y ?? 0) + (slotRect?.height ?? 0) / 2;
-    return {
-        u: (cx - (cloudRect?.x ?? 0)) / w,
-        v: (cy - (cloudRect?.y ?? 0)) / h,
-    };
-}
-
-/**
- * Bottom-center stage point that stays over the folder dock icon.
- * @param {{x:number,y:number,width:number,height:number}} slot
- * @param {number} [scale]
- */
-export function cloudBottomAnchor(slot, scale = 1) {
-    return {
-        x: slot.x + slot.width / 2,
-        y: slot.y - CLOUD_DOCK_GAP * scale,
-    };
-}
-
-/**
- * Reference lobe centers for tests / seed docs (shader embeds its own metaballs).
- * @param {number} [seed]
- * @returns {{u:number,v:number,ru:number,rv:number,peak:number}[]}
- */
-export function cloudPuffs(seed = 0) {
-    const h = (hashSeed(`cloud:${seed >>> 0}`) >>> 0);
-    const wobble = (n, span) => ((Math.imul(h ^ (n * 2654435761), 1597334677) >>> 0) % 1000) / 1000 * span - span / 2;
-    const lobes = [
-        {u: 0.50, v: 0.60, ru: 0.40, rv: 0.30, peak: 0.9},
-        {u: 0.26, v: 0.56, ru: 0.28, rv: 0.30, peak: 0.85},
-        {u: 0.74, v: 0.56, ru: 0.28, rv: 0.30, peak: 0.85},
-        {u: 0.40, v: 0.38, ru: 0.26, rv: 0.28, peak: 0.9},
-        {u: 0.60, v: 0.36, ru: 0.29, rv: 0.30, peak: 0.9},
-        {u: 0.50, v: 0.28, ru: 0.22, rv: 0.24, peak: 0.8},
-    ];
-    return lobes.map((puff, i) => ({
-        u: Math.min(0.88, Math.max(0.12, puff.u + wobble(i * 2, 0.03))),
-        v: Math.min(0.82, Math.max(0.18, puff.v + wobble(i * 2 + 1, 0.025))),
-        ru: puff.ru * (1 + wobble(i * 3, 0.04)),
-        rv: puff.rv * (1 + wobble(i * 3 + 1, 0.04)),
-        peak: puff.peak,
-    }));
-}
-
-function finite(n) {
-    return typeof n === 'number' && Number.isFinite(n);
-}
-
-/** Stable hash for deterministic scatter when no saved offset exists. */
-export function hashSeed(id) {
-    const text = String(id ?? '');
-    let h = 2166136261;
-    for (let i = 0; i < text.length; i++) {
-        h ^= text.charCodeAt(i);
-        h = Math.imul(h, 16777619);
-    }
-    return h >>> 0;
-}
-
-/**
- * Convert legacy center-relative offsets to bottom-center relative.
- * @param {Record<string, {x:number,y:number}>} positions
- * @param {number} iconSize
- * @param {number} [pad]
- * @param {number} [labelH]
- */
-export function centerRelativeToBottom(positions, iconSize, pad = CLOUD_PAD, labelH = CLOUD_LABEL_H) {
-    const b = cloudBounds(positions, iconSize, pad, labelH);
-    const bottom = b.y + b.height;
-    const out = {};
-    for (const [id, p] of Object.entries(positions ?? {})) {
-        if (!p || !finite(p.x) || !finite(p.y))
-            continue;
-        out[id] = {x: p.x, y: p.y - bottom};
-    }
-    return out;
-}
-
-/**
- * Offsets from the cloud bottom-center to each icon center (y is typically negative).
- * @param {string[]} memberIds
- * @param {Record<string, {x?:number,y?:number}>} [saved]
- * @param {number} [iconSize]
- * @returns {Record<string, {x:number,y:number}>}
- */
-export function cloudSeedPositions(memberIds, saved = {}, iconSize = 48) {
-    const positions = {};
-    const n = memberIds.length;
-    const ring = Math.max(iconSize * 1.15, 36);
-    // Cluster sits above the bottom anchor (negative y).
-    const lift = ring + iconSize * 0.85;
-    memberIds.forEach((id, i) => {
-        const prior = saved?.[id];
-        if (prior && finite(prior.x) && finite(prior.y)) {
-            positions[id] = {x: prior.x, y: prior.y};
-            return;
-        }
-        const h = hashSeed(id);
-        const angle = (i / Math.max(n, 1)) * Math.PI * 2 +
-            ((h % 628) / 100);
-        const r = ring * (0.4 + (h % 40) / 100);
-        positions[id] = {
-            x: Math.round(Math.cos(angle) * r),
-            y: Math.round(Math.sin(angle) * r - iconSize * 0.15 - lift),
-        };
-    });
-    return positions;
-}
-
-/**
- * Relative AABB around icon centers (includes label band under icons).
- * Origin is whatever the positions use (bottom-center for live layouts).
- * @param {Record<string, {x:number,y:number}>} positions
- * @param {number} iconSize
- * @param {number} [pad]
- * @param {number} [labelH]
- */
-export function cloudBounds(positions, iconSize, pad = CLOUD_PAD, labelH = CLOUD_LABEL_H) {
-    const half = Math.max(1, iconSize) / 2;
-    const entries = Object.values(positions ?? {});
-    const minSize = iconSize * 2 + pad * 2;
-    if (!entries.length) {
-        return {
-            x: -minSize / 2,
-            y: -minSize,
-            width: minSize,
-            height: minSize,
-        };
-    }
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const p of entries) {
-        minX = Math.min(minX, p.x - half);
-        minY = Math.min(minY, p.y - half);
-        maxX = Math.max(maxX, p.x + half);
-        maxY = Math.max(maxY, p.y + half + labelH);
-    }
-    const width = Math.max(minSize, maxX - minX + pad * 2);
-    const height = Math.max(minSize, maxY - minY + pad * 2);
-    return {
-        x: minX - pad,
-        y: minY - pad,
-        width,
-        height,
-    };
-}
-
-/**
- * Fixed shell size from positions (bottom-anchored). Extents below y=0 do not
- * grow the cloud — icons may leave the silhouette without reflow.
- * @returns {{width:number, height:number}}
- */
-export function cloudShellSize(positions, iconSize, pad = CLOUD_PAD, labelH = CLOUD_LABEL_H) {
-    const half = Math.max(1, iconSize) / 2;
-    const minSize = iconSize * 2 + pad * 2;
-    const entries = Object.values(positions ?? {});
+/** Convert the original center-relative layouts to v2 bottom coordinates. */
+export function centerRelativeToBottom(positions, iconSize) {
+    const entries = Object.entries(positions);
     if (!entries.length)
-        return {width: minSize, height: minSize};
-
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    for (const p of entries) {
-        minX = Math.min(minX, p.x - half);
-        maxX = Math.max(maxX, p.x + half);
-        // Only upward extent counts; y>0 is below the pinned bottom.
-        const top = p.y - half;
-        const labelBottom = Math.min(0, p.y + half + labelH);
-        minY = Math.min(minY, top, labelBottom);
-    }
-    const width = Math.max(minSize, maxX - minX + pad * 2);
-    const height = Math.max(minSize, -Math.min(minY, 0) + pad);
-    return {width, height};
+        return {};
+    const ys = Object.values(positions).map(p => p.y);
+    const top = Math.min(...ys) - iconSize / 2 - 96;
+    const bottom = Math.max(top + iconSize * 2 + 192, Math.max(...ys) + iconSize / 2 + 22 + 96);
+    return Object.fromEntries(entries.map(([id, {x, y}]) => [id, {x, y: y - bottom}]));
 }
 
-/**
- * Metrics for cloud mode (single page; always fits if the work area is usable).
- */
-export function cloudMetrics(slot, area, iconSize, scale, count) {
-    if (!count || !area || area.width < 80 * scale)
+export function cloudMetrics(slot, area, iconSize, scale, count, options = {}) {
+    if (!slot || !area || !count)
         return null;
-    const edge = Math.max(38 * scale, Math.min(iconSize, 64 * scale));
+    const margin = 14 * scale;
+    const pad = (options.padding ?? 20) * scale;
+    const caption = 32 * scale;
+    const edge = (options.size ?? iconSize) * scale;
+    const labelH = options.labels === false ? 0 : 28 * scale;
+    const labelGap = labelH ? 8 * scale : 0;
+    const cellW = Math.max(edge + 28 * scale, (labelH ? 118 : 84) * scale);
+    const cellH = edge + labelGap + labelH + 18 * scale;
+    const work = {
+        x: area.x + margin,
+        y: area.y + margin,
+        width: area.width - 2 * margin,
+        height: Math.min(slot.y, area.y + area.height) - margin - (area.y + margin),
+    };
+    const columns = Math.min(options.columns ?? 5, Math.floor((work.width - 2 * pad) / cellW));
+    if (columns < 2 || columns * cellW < 200 * scale || work.height < cellH + caption)
+        return null;
+    // Keep the cleanup grid on the monitor even when the folder sits near an edge.
+    const origin = {
+        x: clamp(slot.x + slot.width / 2,
+            work.x + columns * cellW / 2, work.x + work.width - columns * cellW / 2),
+        y: work.y + work.height,
+    };
+    const pagerH = 28 * scale;
+    const fit = rows => caption + rows * cellH + pad + (Math.ceil(count / (columns * rows)) > 1 ? pagerH : 0);
+    let rows = Math.max(1, Math.ceil(count / columns));
+    while (rows > 1 && fit(rows) > work.height)
+        rows--;
+    if (fit(rows) > work.height || rows < 1)
+        return null;
+    const pages = Math.ceil(count / (columns * rows));
     return {
-        edge,
-        inset: 4 * scale,
-        scale,
-        labelH: CLOUD_LABEL_H * scale,
-        pad: CLOUD_PAD * scale,
-        capacity: count,
-        pages: 1,
-        pitch: edge,
-        pagerHeight: 0,
-        labelOffset: 0,
-        cloud: true,
+        origin, work, edge, scale, labelH, labelGap, caption, pad, cellW, cellH, columns, rows,
+        capacity: columns * rows, pages, pagerH, snap: !!options.snap, inset: 6 * scale,
+        header: caption,
     };
 }
 
-/**
- * Place cloud so its bottom-center stays on the folder anchor.
- * Horizontal clamp never shifts that center.
- */
-function pinCloudBottomCenter(width, height, anchor, area) {
-    const margin = 10;
-    let w = Math.max(1, width);
-    let h = Math.max(1, height);
-    const maxH = Math.max(1, anchor.y - (area.y + margin));
-    h = Math.min(h, maxH);
-    w = Math.min(w, Math.max(1, area.width - margin * 2));
+export function cloudCell(metrics, index) {
+    const {columns, rows, cellW, cellH, labelH, labelGap, pad, pagerH, pages} = metrics;
+    const foot = pad + (pages > 1 ? pagerH : 0);
     return {
-        x: anchor.x - w / 2,
-        y: anchor.y - h,
-        width: w,
-        height: h,
+        x: (index % columns - (columns - 1) / 2) * cellW,
+        y: -(foot + (rows - Math.floor(index / columns) - 0.5) * cellH + (labelGap + labelH) / 2),
     };
 }
 
-/**
- * @param {{
- *   slot: {x:number,y:number,width:number,height:number},
- *   area: {x:number,y:number,width:number,height:number},
- *   metrics: ReturnType<typeof cloudMetrics>,
- *   memberIds: string[],
- *   positions: Record<string, {x:number,y:number}>,
- *   progress: number,
- *   preview?: string,
- *   shell?: {width:number, height:number} | null,
- * }} input
- */
-export function cloudFrame({
-    slot,
-    area,
-    metrics,
-    memberIds,
-    positions,
-    progress,
-    preview = 'stacked',
-    shell = null,
-}) {
-    const {edge, pad, labelH, scale} = metrics;
-    // Expand scalar already eases (playEase); avoid a second S-curve that feels mushy.
-    const travel = Math.min(1, Math.max(0,
-        typeof progress === 'number' && Number.isFinite(progress) ? progress : 0));
-    const reveal = easeInOut(travel, 0.35, 1);
-
-    // Layout origin is always the folder bottom-center — never the live AABB.
-    const anchor = cloudBottomAnchor(slot, scale);
-    const centerX = anchor.x;
-    const centerY = anchor.y;
-
-    const sized = shell?.width > 0 && shell?.height > 0
-        ? shell
-        : cloudShellSize(positions, edge, pad, labelH);
-    const cloud = pinCloudBottomCenter(sized.width, sized.height, anchor, area);
-
-    const closed = {
-        x: slot.x + (slot.width - edge) / 2,
-        y: slot.y + (slot.height - edge) / 2,
-        width: edge,
-        height: edge,
+function workPoint(metrics, point) {
+    const {origin, work, edge, labelH, labelGap, cellW, scale, caption} = metrics;
+    const half = (cellW - 16 * scale) / 2;
+    return {
+        x: clamp(point.x, work.x + half - origin.x, work.x + work.width - half - origin.x),
+        y: clamp(point.y, work.y + caption + 4 * scale + edge / 2 - origin.y,
+            -(edge / 2 + labelGap + labelH + 8 * scale)),
     };
-    // Layout / hit tests still interpolate a small→large cloud; chrome paints
-    // `openCloud` at full size and scales from the dock icon (no white square).
-    const cloudRect = interpolate(closed, {
-        x: cloud.x,
-        y: cloud.y,
-        width: cloud.width,
-        height: cloud.height,
-    }, travel);
+}
 
-    const rows = [];
-    const count = memberIds.length;
-    memberIds.forEach((id, index) => {
-        const offset = positions[id] ?? {x: 0, y: 0};
-        const open = {
-            x: centerX + offset.x - edge / 2,
-            y: centerY + offset.y - edge / 2,
-            width: edge,
-            height: edge,
-        };
-        // Always fan from the dock pile layers (same geometry as the folder tile),
-        // even when the tile preview mode is native — continuity beats the grid cells.
-        const source = pileLayer(slot, index, count);
-        const target = open;
-        rows.push({
-            id,
-            source: source.rect,
-            target,
-            alpha: interpolate(source.alpha, 1, travel),
-        });
+export function cloudPoint(metrics, point) {
+    const bounded = workPoint(metrics, point);
+    if (!metrics.snap)
+        return bounded;
+    const first = cloudCell(metrics, 0);
+    const snap = (v, origin, pitch) => origin + Math.round((v - origin) / pitch) * pitch;
+    return workPoint(metrics, {
+        x: snap(bounded.x, first.x, metrics.cellW),
+        y: snap(bounded.y, first.y, metrics.cellH),
     });
+}
 
+export function cloudMemberBox(metrics, offset) {
+    const {origin, edge, cellW, labelH, labelGap, scale} = metrics;
+    const icon = {
+        x: origin.x + offset.x - edge / 2,
+        y: origin.y + offset.y - edge / 2,
+        width: edge, height: edge,
+    };
     return {
-        rows,
-        cloud: cloudRect,
-        openCloud: {
-            x: cloud.x,
-            y: cloud.y,
-            width: cloud.width,
-            height: cloud.height,
+        icon,
+        box: {
+            x: icon.x + (icon.width - cellW) / 2 + 8 * scale,
+            y: icon.y - 4 * scale,
+            width: cellW - 16 * scale,
+            height: icon.height + labelGap + labelH + 12 * scale,
         },
-        pager: null,
-        width: cloudRect.width,
-        travel,
-        reveal,
-        tileAlpha: interpolate(1, 0, travel),
-        center: {x: centerX, y: centerY},
-        anchor,
     };
 }
 
-/**
- * Picture for one cloud member: icon rect + label under it.
- * Open/close: lerp pile → layout target with travel (same curve as the cloud).
- * Settled: `place` may differ while dragging.
- */
-export function cloudMember(frame, index, metrics, place = frame.rows[index].target) {
-    const {edge, labelH} = metrics;
-    const row = frame.rows[index];
-    const {source, target, alpha} = row;
-    // Until fully open, ignore drag springs — travel alone fans from the pile.
-    const openEnd = frame.travel >= 0.999 ? place : target;
-    const icon = interpolate(source, openEnd, frame.travel);
+/** Glass follows the current icon hull, including a live drag. */
+export function cloudHull(metrics, positions, ids) {
+    const boxes = ids.map((id, i) =>
+        cloudMemberBox(metrics, positions[id] ?? cloudCell(metrics, i)).box);
+    const union = unionRects(boxes) ?? {
+        x: metrics.origin.x - 80 * metrics.scale,
+        y: metrics.origin.y - 80 * metrics.scale,
+        width: 160 * metrics.scale, height: 80 * metrics.scale,
+    };
+    const pager = metrics.pages > 1 ? metrics.pagerH : 0;
+    let x = union.x - metrics.pad;
+    let y = union.y - metrics.pad - metrics.caption;
+    let width = union.width + metrics.pad * 2;
+    let height = union.height + metrics.pad * 2 + metrics.caption + pager;
+    const minW = Math.min(metrics.work.width, 220 * metrics.scale);
+    const minH = Math.min(metrics.work.height, metrics.caption + metrics.edge + metrics.pad * 2);
+    if (width < minW) {
+        x -= (minW - width) / 2;
+        width = minW;
+    }
+    if (height < minH) {
+        y -= minH - height;
+        height = minH;
+    }
+    width = Math.min(width, metrics.work.width);
+    height = Math.min(height, metrics.work.height);
+    x = clamp(x, metrics.work.x, metrics.work.x + metrics.work.width - width);
+    y = clamp(y, metrics.work.y, metrics.origin.y - height);
+    // A monitor clamp must not uncover an icon that already sits on the work area.
+    if (x > union.x)
+        x = union.x;
+    if (x + width < union.x + union.width)
+        x = union.x + union.width - width;
+    if (y + metrics.caption > union.y)
+        y = union.y - metrics.caption;
+    if (y + height < union.y + union.height)
+        y = union.y + union.height - height;
+    return {x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height)};
+}
+
+function hits(a, b, metrics) {
+    return Math.hypot(a.x - b.x, a.y - b.y) < metrics.edge * 0.72;
+}
+
+/** Keep every saved place that still fits. Only missing apps take a grid cell. */
+export function cloudSeedPositions(ids, saved, metrics) {
+    const result = {};
+    for (const id of ids) {
+        const old = saved?.[id];
+        if (Number.isFinite(old?.x) && Number.isFinite(old?.y))
+            result[id] = cloudPoint(metrics, old);
+    }
+    const taken = Object.values(result);
+    let cell = 0;
+    for (const id of ids) {
+        if (result[id])
+            continue;
+        while (cell < metrics.capacity && taken.some(point => hits(cloudCell(metrics, cell), point, metrics)))
+            cell++;
+        result[id] = cell < metrics.capacity ? cloudCell(metrics, cell++) : cloudCell(metrics, ids.indexOf(id));
+        taken.push(result[id]);
+    }
+    return result;
+}
+
+/** Drop onto another app to swap. Empty space keeps the exact desktop place. */
+export function cloudMoveMember(positions, id, point, metrics) {
+    const next = cloudPoint(metrics, point);
+    const other = Object.keys(positions).find(key =>
+        key !== id && hits(next, positions[key], metrics));
+    if (other && positions[id])
+        return {...positions, [id]: positions[other], [other]: positions[id]};
+    return {...positions, [id]: next};
+}
+
+export function cloudFrame({slot, metrics, memberIds, positions, progress, preview, rtl, first = 0, count, drag}) {
+    const {edge, scale, pages, pagerH} = metrics;
+    const travel = clamp(progress, 0, 1);
+    const reveal = easeInOut(travel, 0.28, 1);
+    const live = drag?.id ? {...positions, [drag.id]: cloudPoint(metrics, drag.point)} : positions;
+    const hull = cloudHull(metrics, live, memberIds);
+    const rows = memberIds.map((id, index) => {
+        const offset = live[id] ?? cloudCell(metrics, index);
+        const source = pileLayer(slot, first + index, count ?? memberIds.length, preview, rtl);
+        const {icon} = cloudMemberBox(metrics, offset);
+        return {id, source: source.rect, alpha: interpolate(source.alpha, 1, travel), target: icon};
+    });
+    const pager = pages > 1 ? {
+        x: hull.x + hull.width / 2 - 48 * scale,
+        y: hull.y + hull.height - pagerH - 4 * scale,
+        width: 96 * scale, height: pagerH,
+    } : null;
+    return {
+        rows, cloud: hull, hull, center: metrics.origin, pager, travel, reveal,
+        tileAlpha: 1 - travel, caption: metrics.caption,
+    };
+}
+
+/** Hits and names follow the flying icon, so a label never waits at the
+ * landing place while its artwork is still in the air. */
+export function cloudMember(frame, index, metrics, place) {
+    const {edge, cellW, labelH, labelGap, scale} = metrics;
+    const {source, target, alpha} = frame.rows[index];
+    const icon = interpolate(source, place ?? target, frame.travel);
     const box = {
-        x: icon.x - 6,
-        y: icon.y + icon.height + 2,
-        width: Math.max(edge + 12, icon.width + 12),
-        height: labelH,
+        x: icon.x + (icon.width - cellW) / 2 + 8 * scale,
+        y: icon.y - 4 * scale,
+        width: cellW - 16 * scale,
+        height: icon.height + labelGap + labelH + 12 * scale,
     };
     return {icon, box, alpha};
 }
 
-/**
- * Move one member; returns new positions (does not mutate).
- * @param {Record<string, {x:number,y:number}>} positions
- * @param {string} appId
- * @param {number} x bottom-center-relative
- * @param {number} y bottom-center-relative
- */
-export function cloudMoveMember(positions, appId, x, y) {
-    return {
-        ...positions,
-        [appId]: {x, y},
-    };
+export function cloudNeighbor(rows, index, dx, dy) {
+    if (!rows[index])
+        return 0;
+    const origin = rows[index].target;
+    let best = index, score = Infinity;
+    rows.forEach(({target}, i) => {
+        const x = target.x - origin.x, y = target.y - origin.y;
+        const along = x * dx + y * dy;
+        const across = Math.abs(x * dy - y * dx);
+        if (along > 0 && along + across * 2 < score) {
+            best = i;
+            score = along + across * 2;
+        }
+    });
+    return best;
 }

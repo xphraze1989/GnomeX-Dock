@@ -20,6 +20,7 @@ export function createDockLayout(scene, {iconSize, spacing}) {
     const paddingXSig = scene.signal(PADDING_X);
     const paddingTopSig = scene.signal(PADDING_Y);
     const paddingBottomSig = scene.signal(PADDING_Y);
+    const footInset = scene.signal(0);
     const order = scene.signal([]);
     const epoch = scene.signal(0);
     const pointerX = scene.signal(0);
@@ -121,10 +122,12 @@ export function createDockLayout(scene, {iconSize, spacing}) {
             envelope.presented.get(),
             maxScale.get());
         const slideY = slide.presented.get();
+        const inset = footInset.get();
         const worldSlots = shown.map((rect, index) => {
+            const scale = mag.scales[index] ?? 1;
             const placed = shiftY(
-                scaledFromBottom(rect, mag.scales[index] ?? 1, mag.centers[index]),
-                slideY);
+                scaledFromBottom(rect, scale, mag.centers[index]),
+                slideY + inset * (scale - 1));
             const bounce = slots.get(used[index])?._bounce;
             const lift = bounce ? bounce.presented.get() : 0;
             if (!(lift > 0))
@@ -143,11 +146,12 @@ export function createDockLayout(scene, {iconSize, spacing}) {
             const restR = mag.bounds[n];
             const magL = mag.newBounds[0] + mag.shift;
             const magR = mag.newBounds[n] + mag.shift;
-            const restBg = (restR - restL) + PADDING_X * 2;
-            const magBg = (magR - magL) + PADDING_X * 2;
+            const padding = paddingXSig.get();
+            const restBg = (restR - restL) + padding * 2;
+            const magBg = (magR - magL) + padding * 2;
             if (restBg > 0) {
                 background = {
-                    x: magL - PADDING_X,
+                    x: magL - padding,
                     y: rest.dock.y + slideY,
                     width: magBg,
                     height: rest.dock.height,
@@ -379,6 +383,8 @@ export function createDockLayout(scene, {iconSize, spacing}) {
             paddingTopSig.set(Math.max(0, input.paddingTop));
         if (input.paddingBottom != null)
             paddingBottomSig.set(Math.max(0, input.paddingBottom));
+        if (input.footInset != null)
+            footInset.set(Math.max(0, input.footInset));
         if (input.marginBottom != null)
             marginBottomSig.set(Math.max(0, input.marginBottom));
         syncRestTargets();

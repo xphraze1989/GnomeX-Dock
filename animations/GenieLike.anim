@@ -6,7 +6,7 @@ role: minimize unminimize
 
 staggerExponent = 1
 rowDelay = 0.21
-rowDuration = 0.79
+rowDuration = 1 - rowDelay
 horizontalLead = 1
 initialDipPixels = -40
 approachHeightPixels = 220

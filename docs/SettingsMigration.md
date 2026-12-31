@@ -6,7 +6,7 @@ GSettings schema remains authoritative. No dock key is renamed.
 
 | | Count |
 |---|---|
-| Schema keys | 105 |
+| Schema keys | 107 |
 | Editable prefs bindings (before) | 69 |
 | Runtime-only (no editable UI) | 36 |
 | Prefs pages (before) | 11 flat Adw pages |
@@ -43,15 +43,18 @@ GSettings schema remains authoritative. No dock key is renamed.
 | `icon-size` | i | 48 | Appearance | Appearance |
 | `icon-spacing` | i | 8 | Appearance | Appearance |
 | `theme` | Theme | dark-glass | Appearance | Appearance |
-| `corner-radius` | i | 18 | Appearance (gated by theme≠gnome) | Appearance |
-| `opacity` | d | 0.72 | Appearance (gated) | Appearance |
+| `custom-themes` | as | [] | — | Appearance → My themes (versioned JSON records) |
+| `active-custom-theme` | s | empty | — | Appearance → selected copy ID |
+| `corner-radius` | i | 18 | Appearance (gated by theme≠gnome) | Base value for custom themes except GNOME |
+| `opacity` | d | 0.72 | Appearance (gated) | Base value for opacity or Mavericks tint |
 | `hide-tooltip` | b | false | Appearance | General |
-| `max-zoom` | d | 1.8 | Magnification | Animations |
-| `effect-width` | i | 280 | Magnification | Animations |
-| `envelope-omega` | d | 18 | Magnification | Animations |
-| `genie-duration` | i | 450 | Minimize | Animations |
-| `genie-minimize` | s | classic | Minimize | Animations |
-| `genie-unminimize` | s | classic | Minimize | Animations |
+| `max-zoom` | d | 1.8 | Magnification | Appearance |
+| `effect-width` | i | 280 | Magnification | Appearance |
+| `envelope-omega` | d | 18 | Magnification | Appearance |
+| `genie-duration` | i | 450 | Minimize | Base duration in ms; copies store their own timing |
+| `genie-minimize` | s | GenieLike | Minimize | Animations → Minimize (base or copy ID) |
+| `genie-unminimize` | s | GenieLike | Minimize | Animations → Restore (base or copy ID) |
+| `custom-animations` | as | [] | — | Animations → My animations (versioned JSON records) |
 | `genie-renderer` | s | auto | Minimize | Performance |
 | `genie-freeze-frame` | b | true | Minimize | Performance |
 | `genie-tiles-x` | i | 1 | Minimize (CPU only) | Performance |
@@ -83,7 +86,7 @@ GSettings schema remains authoritative. No dock key is renamed.
 | `scroll-to-focused-application` | b | true | Behaviour | General |
 | `show-favorites` | b | true | Launchers | Applications |
 | `show-running` | b | true | Launchers | Applications |
-| `running-indicator` | s | dot | Launchers | Applications |
+| `running-indicator` | s | dot | Launchers | Appearance |
 | `show-show-apps-button` | b | true | Launchers | Applications |
 | `show-apps-at-top` | b | false | Launchers | Applications |
 | `show-trash` | b | true | Launchers | Widgets |
@@ -95,8 +98,16 @@ GSettings schema remains authoritative. No dock key is renamed.
 | `show-icons-notifications-counter` | b | true | Launchers | Appearance |
 | `application-counter-overrides-notifications` | b | true | Launchers | Appearance |
 | `disable-overview-on-startup` | b | false | Launchers | General |
-| `folder-preview` | s | native | Folders | Applications |
-| `folder-open-style` | s | native | Folders | Applications (`cloud` = freeform) |
+| `folder-preview` | s | native | Folders | Applications (fading-stack family; `native` = 2 × 2) |
+| `custom-folder-icons` | as | [] | Folders | Named fading-stack copies |
+| `active-folder-icon` | s | '' | Folders | Selected custom folder icon |
+| `folder-open-style` | s | native | Folders | Opening library (`cloud` = free desktop) |
+| `custom-folder-opens` | as | [] | — | Named opening copies |
+| `active-folder-open` | s | empty | — | Selected custom opening |
+| `folder-cloud-size` | i | 56 | Folders (cloud) | Desktop icon size |
+| `folder-cloud-columns` | i | 5 | Folders (cloud) | Desktop columns |
+| `folder-cloud-snap` | b | false | Folders (cloud) | Snap desktop icons to the grid |
+| `folder-cloud-labels` | b | true | Folders (cloud) | Show desktop app names |
 | `folder-stack-duration` | i | 320 | Folders (gated) | Applications |
 | `folder-open-magnify` | s | collapse | Folders (gated) | Applications (`collapse` = macOS) |
 | `multi-monitor` | b | false | Monitors | General |
@@ -118,7 +129,7 @@ GSettings schema remains authoritative. No dock key is renamed.
 | `genie-hardware-status` | Dock-written status; shown as Hardware subtitle |
 | `live-docked-windows` | Experimental; remains runtime-only |
 | `pinned-items` | Written by dock DnD |
-| `folder-cloud-layouts` | JSON freeform offsets for cloud open style |
+| `folder-cloud-layouts` | JSON desktop offsets for the cloud open style |
 | `preferred-monitor` | Legacy index; connector string is the UI |
 | `running-apps-exclusions` | Runtime list |
 | `shortcut` | Accel array; UI edits `shortcut-text` |
@@ -128,9 +139,9 @@ GSettings schema remains authoritative. No dock key is renamed.
 
 ## Dependencies preserved
 
-- `theme === 'gnome'` → disable corner-radius / opacity
+- `theme === 'gnome'` → native background, no custom fill or radius. Built-ins retain the existing scalar settings; per-theme editors only change copies.
 - `genie-renderer` GPU path → hide tile spins; clear hardware status on change
-- `folder-open-style === 'native'` → disable folder-stack-duration and folder-open-magnify (straight / curved / cloud keep them)
+- `folder-open-style === 'native'` → disable folder-stack-duration; folder-open-magnify still applies to the native dialog
 - `debug-mode` → gate debug toggles
 - `genie-freeze-frame` subtitle from power-profile watch
-- Animation library drives genie minimize/unminimize choices
+- `classic`, `warp` and missing IDs resolve to `GenieLike`. Deleting a custom animation restores its base for every direction using it.
