@@ -103,7 +103,7 @@ Drag from a stack into a dock gap to pin an app, or onto another app to group th
 </td>
 <td valign="top" width="250">
 
-<img src="docs/media/stack.jpg" width="240" alt="A curved app stack with app names">
+<img src="docs/media/stack-dock.jpg" width="240" alt="A curved app stack opening above the dock">
 
 </td>
 </tr>
